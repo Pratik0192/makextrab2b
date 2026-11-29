@@ -35,7 +35,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (missing.length) throw new Error(missing.join(" "));
       const customerCode = await nextCustomerCode();
       const customer = await tx.customer.create({ data: {
-        customerCode, businessName, businessType: lead.businessType, buyerName,
+        customerCode, businessName, businessType: lead.businessType, source: "LEAD", buyerName,
         mobile, whatsappNumber: text("whatsappNumber",lead.whatsappNumber)||null, email, gstin: gstin||null,
         website: lead.website, socialMediaUrl: lead.socialMediaUrl, businessAddress,
         city, state, pincode, country: text("country",lead.country)||"India",

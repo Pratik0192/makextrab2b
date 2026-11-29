@@ -42,6 +42,8 @@ export interface Product {
 export interface AdminProduct extends Omit<Product, "images"> {
   images: AdminProductImage[];
   wholesalePrice: string | null;
+  hsnSacId: string | null;
+  hsnSac: { id: string; code: string; description: string | null; isActive: boolean } | null;
 }
 
 export interface CreateProductRequest {
@@ -49,6 +51,7 @@ export interface CreateProductRequest {
   sku: string;
   categoryId: string;
   collectionId?: string | null;
+  hsnSacId?: string | null;
   shortDescription?: string | null;
   description?: string | null;
   fabric?: string | null;

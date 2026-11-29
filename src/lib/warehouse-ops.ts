@@ -124,3 +124,57 @@ export async function confirmDispatch(dispatchId: string, actorId: string) {
     return { reference: dispatch.reference, dispatchedAt: new Date() };
   }, { isolationLevel: "Serializable" });
 }
+
+export async function createAndConfirmDirectDispatch(input: {
+  salesOrderId: string; actorId: string; idempotencyKey: string;
+  items: Array<{ salesOrderItemId: string; quantity: number }>;
+  courierName?: string; trackingNumber?: string; notes?: string;
+}) {
+  const reference = await nextDispatchRef();
+  const packingReference = await nextPackingRef();
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "SalesOrder" WHERE "id" = ${input.salesOrderId} FOR UPDATE`;
+    const duplicate = await tx.dispatch.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    if (duplicate) {
+      if (duplicate.salesOrderId !== input.salesOrderId) throw new Error("This dispatch request key was already used for another order.");
+      return duplicate;
+    }
+    const order = await tx.salesOrder.findUnique({ where: { id: input.salesOrderId }, include: { items: true, reservations: { where: { status: "RESERVED" } } } });
+    if (!order || order.status !== "CONFIRMED") throw new Error("Only confirmed orders can be dispatched.");
+    if (!input.items.length || new Set(input.items.map((i) => i.salesOrderItemId)).size !== input.items.length || input.items.some((i) => !Number.isInteger(i.quantity) || i.quantity <= 0)) throw new Error("Enter unique products with positive whole dispatch quantities.");
+    const warehouses = [...new Set(order.reservations.map((r) => r.warehouseId))];
+    if (warehouses.length !== 1) throw new Error("The order must have active reservations in exactly one warehouse.");
+    const warehouseId = warehouses[0];
+    const prior = await tx.dispatchItem.findMany({ where: { dispatch: { salesOrderId: order.id, status: "CONFIRMED" } }, include: { packageItem: true } });
+    const dispatched = new Map<string, number>();
+    for (const line of prior) dispatched.set(line.packageItem.salesOrderItemId, (dispatched.get(line.packageItem.salesOrderItemId) ?? 0) + line.quantity);
+    const requested = new Map(input.items.map((i) => [i.salesOrderItemId, i.quantity]));
+    for (const item of input.items) {
+      const orderItem = order.items.find((row) => row.id === item.salesOrderItemId);
+      if (!orderItem || item.quantity + (dispatched.get(item.salesOrderItemId) ?? 0) > orderItem.quantity) throw new Error("Dispatch quantity exceeds the remaining ordered quantity.");
+      const reserved = order.reservations.filter((r) => r.salesOrderItemId === item.salesOrderItemId).reduce((sum, r) => sum + r.quantity - r.consumedQuantity, 0);
+      if (item.quantity > reserved) throw new Error("Dispatch quantity exceeds the remaining reserved inventory.");
+    }
+    const packing = await tx.packingRecord.create({ data: { reference: packingReference, salesOrderId: order.id, warehouseId, packedById: input.actorId, status: "COMPLETED", packedAt: new Date(), notes: "System record for direct dispatch." } });
+    const pkg = await tx.package.create({ data: { packingRecordId: packing.id, packageNumber: 1, description: "Direct dispatch" } });
+    const packageItems = await Promise.all(input.items.map((item) => tx.packageItem.create({ data: { packageId: pkg.id, salesOrderItemId: item.salesOrderItemId, packedQuantity: item.quantity } })));
+    const dispatch = await tx.dispatch.create({ data: { reference, idempotencyKey: input.idempotencyKey, salesOrderId: order.id, warehouseId, createdById: input.actorId, courierName: input.courierName?.trim().slice(0, 120) || null, trackingNumber: input.trackingNumber?.trim().slice(0, 120) || null, notes: input.notes?.trim().slice(0, 1000) || null, packageCount: 1, status: "DRAFT", items: { create: packageItems.map((pi) => ({ packageItemId: pi.id, quantity: requested.get(pi.salesOrderItemId)! })) } } });
+    for (const [salesOrderItemId, quantity] of requested) {
+      let remaining = quantity;
+      for (const reservation of order.reservations.filter((r) => r.salesOrderItemId === salesOrderItemId)) {
+        if (remaining <= 0) break;
+        const consume = Math.min(remaining, reservation.quantity - reservation.consumedQuantity);
+        if (!consume) continue;
+        await recordReservedStockOut(tx, input.actorId, { productId: reservation.productId, warehouseId: reservation.warehouseId, quantity: consume, reference, reason: "Sales order dispatch", notes: `Sales order ${order.orderNumber}` });
+        const consumedQuantity = reservation.consumedQuantity + consume;
+        await tx.salesOrderReservation.update({ where: { id: reservation.id }, data: { consumedQuantity, ...(consumedQuantity === reservation.quantity ? { status: "CONSUMED", releasedById: input.actorId, releasedAt: new Date(), releaseReason: `Consumed by dispatch ${reference}` } : {}) } });
+        remaining -= consume;
+      }
+    }
+    const dispatchedAt = new Date();
+    await tx.dispatch.update({ where: { id: dispatch.id }, data: { status: "CONFIRMED", deliveryStatus: "DISPATCHED", confirmedById: input.actorId, dispatchedAt } });
+    await tx.deliveryStatusEvent.create({ data: { dispatchId: dispatch.id, previousStatus: "NOT_DISPATCHED", newStatus: "DISPATCHED", actorId: input.actorId, notes: dispatch.notes } });
+    await tx.salesOrderEvent.create({ data: { salesOrderId: order.id, actorId: input.actorId, action: "DISPATCH_CONFIRMED", details: { dispatchReference: reference, items: input.items } } });
+    return tx.dispatch.findUniqueOrThrow({ where: { id: dispatch.id }, include: { items: { include: { packageItem: { include: { salesOrderItem: true } } } }, warehouse: true } });
+  }, { isolationLevel: "Serializable" });
+}

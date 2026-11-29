@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import api from "@/lib/axios";
 import { toast } from "sonner";
@@ -11,6 +11,14 @@ type Customer = {
   businessName: string;
   buyerName: string;
   mobile: string;
+};
+type NewCustomerInput = {
+  buyerName: string;
+  businessName: string;
+  gstin: string;
+  mobile: string;
+  email: string;
+  businessType: string;
 };
 type Product = {
   id: string;
@@ -24,6 +32,7 @@ type Line = {
   quantity: string;
   unitPrice: string;
   discount: string;
+  source?: "ENQUIRY" | "MANUAL";
 };
 
 export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
@@ -41,6 +50,14 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [interestsLoading, setInterestsLoading] = useState(false);
+  const [interestMessage, setInterestMessage] = useState("");
+  const [productSearch, setProductSearch] = useState("");
+  const [customerMode, setCustomerMode] = useState<"EXISTING" | "NEW">("EXISTING");
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
+  const [newCustomer, setNewCustomer] = useState<NewCustomerInput>({ buyerName: "", businessName: "", gstin: "", mobile: "", email: "", businessType: "WHOLESALER" });
+  const customerRequest = useRef(0);
 
   useEffect(() => {
     api
@@ -59,6 +76,7 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
           setError(
             "This customer is not available to your account or is inactive.",
           );
+        else if (initialCustomerId) void loadCustomerInterests(initialCustomerId, response.data.products);
       })
       .catch((e) =>
         setError(
@@ -66,6 +84,30 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
         ),
       );
   }, [initialCustomerId]);
+
+  async function loadCustomerInterests(nextCustomerId: string, availableProducts = products) {
+    const requestId = ++customerRequest.current;
+    setCustomerId(nextCustomerId);
+    setLines([]);
+    setInterestMessage("");
+    if (!nextCustomerId) { setLines([{ productId: "", quantity: "", unitPrice: "", discount: "0", source: "MANUAL" }]); return; }
+    setInterestsLoading(true);
+    try {
+      const response = await api.get(`/api/sales-orders/options?customerId=${encodeURIComponent(nextCustomerId)}`);
+      if (requestId !== customerRequest.current) return;
+      const lead = response.data.originatingLead;
+      const interests = lead?.leadProducts ?? [];
+      const mapped: Line[] = interests.flatMap((interest: any) => {
+        const product = interest.productId ? availableProducts.find((item) => item.id === interest.productId) : null;
+        return product ? [{ productId: product.id, quantity: String(interest.requestedQuantity || ""), unitPrice: product.wholesalePrice ?? "", discount: "0", source: "ENQUIRY" as const }] : [];
+      });
+      setLines(mapped);
+      setInterestMessage(interests.length ? (mapped.length ? `Products loaded from enquiry ${lead.referenceNumber}.` : "The originating enquiry has product interests, but none are currently active in the catalogue.") : "No product interests were recorded on this customer's originating enquiry. Add products manually.");
+      if (interests.length && mapped.length < interests.length) toast.warning("Some enquiry products are no longer active and were not added.");
+    } catch (e: any) {
+      if (requestId === customerRequest.current) { setInterestMessage("Could not load enquiry products. You can still add products manually."); toast.error(e.response?.data?.error || "Unable to load customer enquiry products."); }
+    } finally { if (requestId === customerRequest.current) setInterestsLoading(false); }
+  }
 
   const selectedProducts = useMemo(
     () => new Set(lines.map((line) => line.productId).filter(Boolean)),
@@ -76,7 +118,7 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
     setLines((current) =>
       current.map((line, at) =>
         at === index
-          ? { ...line, productId, unitPrice: product?.wholesalePrice ?? "" }
+          ? { ...line, productId, unitPrice: product?.wholesalePrice ?? "", source: "MANUAL" }
           : line,
       ),
     );
@@ -123,6 +165,30 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
     }
   }
 
+  async function createCustomer() {
+    if (!newCustomer.buyerName.trim() || !newCustomer.businessName.trim() || !newCustomer.mobile.trim()) {
+      toast.error("Customer name, business name and mobile number are required.");
+      return;
+    }
+    setCreatingCustomer(true);
+    setError("");
+    try {
+      const response = await api.post("/api/customers", newCustomer);
+      const created = response.data.customer as Customer;
+      setCustomers((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+      setCustomerSearch("");
+      setCustomerMode("EXISTING");
+      await loadCustomerInterests(created.id);
+      setNewCustomer({ buyerName: "", businessName: "", gstin: "", mobile: "", email: "", businessType: "WHOLESALER" });
+      toast.success(`Customer ${created.customerCode} created and selected. Add products to continue.`);
+    } catch (e: any) {
+      const fieldErrors = e.response?.data?.fields as Record<string, string> | undefined;
+      const message = fieldErrors ? Object.values(fieldErrors).join(" ") : e.response?.data?.error || "Could not create customer.";
+      setError(message);
+      toast.error(message);
+    } finally { setCreatingCustomer(false); }
+  }
+
   const total =
     lines.reduce(
       (sum, line) =>
@@ -153,7 +219,7 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
         </div>
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || !customerId || customerMode === "NEW"}
           className="rounded bg-[#9D174D] px-4 py-2 text-sm text-white disabled:opacity-50"
         >
           {busy ? "Creating…" : "Create draft order"}
@@ -168,28 +234,24 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
         </p>
       )}
       <section className="rounded-lg border bg-white p-5">
-        <label className="block text-sm font-medium">
-          Customer
-          <select
-            required
-            value={customerId}
-            onChange={(event) => setCustomerId(event.target.value)}
-            className="mt-1 block w-full rounded border p-2 bg-white"
-          >
-            <option value="">Select an active customer</option>
-            {customers.map((customer) => (
-              <option key={customer.id} value={customer.id}>
-                {customer.customerCode} · {customer.businessName} —{" "}
-                {customer.buyerName}, {customer.mobile}
-              </option>
-            ))}
-          </select>
-        </label>
-        {customers.length === 0 && (
-          <p className="mt-2 text-xs text-slate-500">
-            No active customers are available for this account.
-          </p>
-        )}
+        <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Customer selection mode">
+          <button type="button" role="tab" aria-selected={customerMode === "EXISTING"} onClick={() => setCustomerMode("EXISTING")} className={`rounded px-3 py-2 text-sm ${customerMode === "EXISTING" ? "bg-[#9D174D] text-white" : "border"}`}>Select Existing Customer</button>
+          <button type="button" role="tab" aria-selected={customerMode === "NEW"} onClick={() => setCustomerMode("NEW")} className={`rounded px-3 py-2 text-sm ${customerMode === "NEW" ? "bg-[#9D174D] text-white" : "border"}`}>Create New Customer</button>
+        </div>
+        {customerMode === "EXISTING" ? <>
+          <label className="mb-3 block text-xs text-slate-600">Search customers<input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Search name, business, code or mobile" className="mt-1 block w-full rounded border bg-white p-2" /></label>
+          <label className="block text-sm font-medium">Customer<select required value={customerId} onChange={(event) => void loadCustomerInterests(event.target.value)} className="mt-1 block w-full rounded border bg-white p-2"><option value="">Select an active customer</option>{customers.filter((customer) => `${customer.customerCode} ${customer.businessName} ${customer.buyerName} ${customer.mobile}`.toLowerCase().includes(customerSearch.toLowerCase())).map((customer) => <option key={customer.id} value={customer.id}>{customer.customerCode} · {customer.businessName} — {customer.buyerName}, {customer.mobile}</option>)}</select></label>
+          {!customers.length && <p className="mt-2 text-xs text-slate-500">No active customers are available. Create one here to continue.</p>}
+          {customerId && customers.find((customer) => customer.id === customerId) && <p className="mt-2 text-xs text-slate-600">Selected: {customers.find((customer) => customer.id === customerId)?.businessName} · {customers.find((customer) => customer.id === customerId)?.customerCode}</p>}
+        </> : <div className="grid gap-3 md:grid-cols-2">
+          <label className="text-sm">Customer Name *<input required maxLength={160} value={newCustomer.buyerName} onChange={e => setNewCustomer({ ...newCustomer, buyerName: e.target.value })} className="mt-1 w-full rounded border bg-white p-2" /></label>
+          <label className="text-sm">Business Name *<input required maxLength={180} value={newCustomer.businessName} onChange={e => setNewCustomer({ ...newCustomer, businessName: e.target.value })} className="mt-1 w-full rounded border bg-white p-2" /></label>
+          <label className="text-sm">Mobile Number *<input required type="tel" maxLength={25} value={newCustomer.mobile} onChange={e => setNewCustomer({ ...newCustomer, mobile: e.target.value })} className="mt-1 w-full rounded border bg-white p-2" /></label>
+          <label className="text-sm">Email<input type="email" maxLength={254} value={newCustomer.email} onChange={e => setNewCustomer({ ...newCustomer, email: e.target.value })} className="mt-1 w-full rounded border bg-white p-2" /></label>
+          <label className="text-sm">GSTIN<input maxLength={15} value={newCustomer.gstin} onChange={e => setNewCustomer({ ...newCustomer, gstin: e.target.value.toUpperCase() })} className="mt-1 w-full rounded border bg-white p-2 uppercase" /></label>
+          <label className="text-sm">Business Type *<select required value={newCustomer.businessType} onChange={e => setNewCustomer({ ...newCustomer, businessType: e.target.value })} className="mt-1 w-full rounded border bg-white p-2"><option value="WHOLESALER">Wholesaler</option><option value="RETAILER">Retailer</option><option value="BOUTIQUE">Boutique</option><option value="DISTRIBUTOR">Distributor</option><option value="RESELLER">Reseller</option><option value="OTHER">Other</option></select></label>
+          <div className="md:col-span-2"><p className="text-xs text-slate-500">Billing and delivery address details can be completed on the customer profile before invoicing.</p><button type="button" onClick={() => void createCustomer()} disabled={creatingCustomer} className="mt-3 rounded bg-[#9D174D] px-4 py-2 text-sm text-white disabled:opacity-50">{creatingCustomer ? "Creating customer…" : "Create and select customer"}</button></div>
+        </div>}
       </section>
       <section className="space-y-3 rounded-lg border bg-white p-5">
         <div className="flex items-center justify-between">
@@ -207,6 +269,9 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
             Add product
           </button>
         </div>
+        {interestsLoading && <p className="text-sm text-slate-500">Loading originating enquiry products…</p>}
+        {interestMessage && <p className="text-sm text-slate-600">{interestMessage}</p>}
+        <label className="block max-w-md text-xs text-slate-600">Search products<input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="Search name or SKU" className="mt-1 w-full rounded border bg-white p-2" /></label>
         {lines.map((line, index) => {
           const product = products.find((item) => item.id === line.productId);
           return (
@@ -216,6 +281,7 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
             >
               <label className="text-xs text-slate-600">
                 Product
+                {line.source === "ENQUIRY" && <span className="ml-2 rounded bg-violet-50 px-2 py-0.5 text-[10px] text-violet-700">From enquiry</span>}
                 <select
                   required
                   value={line.productId}
@@ -224,11 +290,7 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
                 >
                   <option value="">Select product</option>
                   {products
-                    .filter(
-                      (item) =>
-                        !selectedProducts.has(item.id) ||
-                        item.id === line.productId,
-                    )
+                    .filter((item) => (!productSearch || `${item.name} ${item.sku}`.toLowerCase().includes(productSearch.toLowerCase())) && (!selectedProducts.has(item.id) || item.id === line.productId))
                     .map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.name} · {item.sku} (MOQ{" "}
@@ -281,7 +343,7 @@ export default function SalesOrderCreate({ isAdmin }: { isAdmin: boolean }) {
               </label>
               <button
                 type="button"
-                disabled={lines.length === 1}
+                disabled={lines.length === 0}
                 onClick={() =>
                   setLines((current) => current.filter((_, at) => at !== index))
                 }

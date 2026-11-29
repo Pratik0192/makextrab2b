@@ -71,6 +71,7 @@ export async function POST(request: NextRequest) {
 
   const category = await prisma.category.findUnique({ where: { id: data.categoryId }, select: { id: true } });
   if (!category) return apiError(400, "INVALID_CATEGORY", "Select an existing category.", undefined, "categoryId");
+  if (data.hsnSacId && !await prisma.hsnSac.findFirst({ where: { id: data.hsnSacId, isActive: true }, select: { id: true } })) return apiError(400, "INVALID_HSN", "Select an active HSN/SAC code.", undefined, "hsnSacId");
   if (data.collectionId) {
     const collection = await prisma.collection.findUnique({ where: { id: data.collectionId }, select: { id: true } });
     if (!collection) return apiError(400, "INVALID_COLLECTION", "Select an existing collection.", undefined, "collectionId");
@@ -87,13 +88,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const { categoryId, collectionId, ...productFields } = data;
+    const { categoryId, collectionId, hsnSacId, ...productFields } = data;
     const product = await prisma.product.create({
       data: {
         ...productFields,
         priceHistory: { create: { previousPrice: null, newPrice: data.wholesalePrice!, updatedById: auth.id } },
         category: { connect: { id: categoryId! } },
         ...(collectionId ? { collection: { connect: { id: collectionId } } } : {}),
+        ...(hsnSacId ? { hsnSac: { connect: { id: hsnSacId } } } : {}),
         images: uploaded.length ? { create: uploaded.map((image, index) => ({
           imageUrl: image.imageUrl,
           publicId: image.publicId,
@@ -111,7 +113,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return apiError(409, "DUPLICATE_SKU", "This SKU is already assigned to another product.", undefined, "sku");
     }
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return apiError(400, "INVALID_REFERENCE", "The selected category or collection is no longer available.");
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return apiError(400, "INVALID_REFERENCE", "The selected category, collection or HSN/SAC code is no longer available.");
     console.error("Product creation failed", error);
     return apiError(500, "PRODUCT_CREATE_FAILED", "The product could not be created. Please try again.");
   }

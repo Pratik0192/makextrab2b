@@ -32,6 +32,7 @@ export const publicProductSelect = {
 export const adminProductInclude = {
   category: { select: { id: true, name: true } },
   collection: { select: { id: true, name: true } },
+  hsnSac: { select: { id: true, code: true, description: true, isActive: true } },
   images: { orderBy: [{ isPrimary: "desc" as const }, { displayOrder: "asc" as const }, { createdAt: "asc" as const }] },
 } satisfies Prisma.ProductInclude;
 
@@ -53,6 +54,7 @@ export type ProductWriteData = {
   displayOrder?: number;
   categoryId?: string;
   collectionId?: string | null;
+  hsnSacId?: string | null;
 };
 
 export interface ProductValidationResult {
@@ -71,6 +73,7 @@ const textLimits: Record<string, number> = {
   length: 80,
   categoryId: 64,
   collectionId: 64,
+  hsnSacId: 64,
 };
 
 export function parseProductWriteData(value: unknown, partial: boolean): ProductValidationResult {
@@ -97,7 +100,7 @@ export function parseProductWriteData(value: unknown, partial: boolean): Product
   }
 
   for (const key of Object.keys(textLimits)) {
-    const isNullable = ["shortDescription", "description", "fabric", "colour", "workOrDesign", "length", "collectionId"].includes(key);
+    const isNullable = ["shortDescription", "description", "fabric", "colour", "workOrDesign", "length", "collectionId", "hsnSacId"].includes(key);
     const required = !partial && ["name", "sku", "categoryId"].includes(key);
     if (!(key in input)) {
       if (required) return { data: null, error: { code: "VALIDATION_ERROR", message: requiredProductMessage(key), field: key } };

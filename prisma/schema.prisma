@@ -55,6 +55,11 @@ enum BusinessType {
   OTHER
 }
 
+enum CustomerSource {
+  LEAD
+  MANUAL
+}
+
 enum PreferredContactMethod {
   PHONE
   WHATSAPP
@@ -830,6 +835,7 @@ model Customer {
   customerCode             String                 @unique
   businessName             String
   businessType             BusinessType
+  source                   CustomerSource         @default(MANUAL)
   buyerName                String
   mobile                   String
   whatsappNumber           String?
@@ -1213,6 +1219,7 @@ model Dispatch {
   courierName    String?
   trackingNumber String?
   packageCount   Int
+  idempotencyKey String?               @unique
   notes          String?
   createdById    String                @db.Uuid
   confirmedById  String?               @db.Uuid

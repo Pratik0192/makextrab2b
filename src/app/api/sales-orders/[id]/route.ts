@@ -15,7 +15,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       reservations: { include: { warehouse: { select: { name: true, code: true } }, product: { select: { name: true, sku: true } } }, orderBy: { createdAt: "desc" } },
       pickingList: { include: { items: true } },
       packingRecords: { include: { packages: { include: { items: { include: { salesOrderItem: true } } } } } },
-      dispatches: { include: { items: true, ...(user.role === "SUPER_ADMIN" ? { invoice: { select: { id: true, invoiceNumber: true, status: true } } } : {}), deliveryEvents: { orderBy: { createdAt: "asc" } } }, orderBy: { createdAt: "asc" } },
+      dispatches: { include: { warehouse: { select: { id: true, name: true, code: true } }, createdBy: { select: { firstName: true, lastName: true } }, items: { include: { packageItem: { include: { salesOrderItem: { select: { id: true, productNameSnapshot: true, skuSnapshot: true } } } } } }, ...(user.role === "SUPER_ADMIN" ? { invoice: { select: { id: true, invoiceNumber: true, status: true } } } : {}), deliveryEvents: { orderBy: { createdAt: "asc" } } }, orderBy: { createdAt: "asc" } },
       events: { include: { actor: { select: { firstName: true, lastName: true } } }, orderBy: { createdAt: "desc" } },
     },
   });

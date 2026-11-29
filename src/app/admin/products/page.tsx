@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
+  Check,
+  ChevronsUpDown,
   ArrowDown,
   ArrowUp,
   ImagePlus,
@@ -34,6 +36,13 @@ import {
 } from "@/services/product.service";
 import { listCategories } from "@/services/category.service";
 import { listCollections } from "@/services/collection.service";
+import api from "@/lib/axios";
+import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import type { Category } from "@/types/category";
 import type { Collection } from "@/types/collection";
 import type {
@@ -60,6 +69,160 @@ type DraftImage = {
   preview: string;
 };
 
+type HsnOption = {
+  id: string;
+  code: string;
+  description: string | null;
+  isActive: boolean;
+};
+
+function HsnCodeSelect({
+  value,
+  options,
+  selectedFallback,
+  loading,
+  error,
+  onChange,
+  onRetry,
+}: {
+  value: string | null | undefined;
+  options: HsnOption[];
+  selectedFallback?: HsnOption | null;
+  loading: boolean;
+  error: string;
+  onChange: (id: string | null) => void;
+  onRetry: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const selected =
+    options.find((option) => option.id === value) ??
+    (selectedFallback?.id === value ? selectedFallback : null);
+  const filtered = options.filter((option) =>
+    (option.code + " " + (option.description ?? ""))
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
+  return (
+    <div className="sm:col-span-2 lg:col-span-1">
+      <span className={labelClass}>HSN Code</span>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setQuery("");
+        }}
+      >
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            aria-label="Select HSN code"
+            aria-expanded={open}
+            className="h-10 w-full justify-between rounded-md border-slate-200 bg-white px-3 text-left font-normal text-gray-600 hover:bg-white"
+          >
+            <span className="truncate">
+              {selected
+                ? selected.code +
+                  (selected.description ? " · " + selected.description : "") +
+                  (!selected.isActive ? " · Inactive (current)" : "")
+                : loading
+                  ? "Loading HSN codes…"
+                  : "No HSN code selected"}
+            </span>
+            <ChevronsUpDown size={15} className="ml-2 shrink-0 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-[min(22rem,calc(100vw-2rem))] p-2"
+        >
+          <input
+            autoFocus
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search code or description…"
+            className="mb-2 h-9 w-full rounded border px-3 text-sm outline-none focus:border-[#8e5b5c] bg-white"
+          />
+          {loading ? (
+            <p className="p-3 text-sm text-slate-500">Loading HSN/SAC codes…</p>
+          ) : error ? (
+            <div className="p-3 text-sm">
+              <p role="alert" className="text-rose-700">
+                {error}
+              </p>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="mt-2 text-[#9D174D] underline"
+              >
+                Retry
+              </button>
+            </div>
+          ) : options.length === 0 ? (
+            <p className="p-3 text-sm text-slate-500">
+              No active HSN/SAC codes are configured. You can leave this field
+              blank.
+            </p>
+          ) : filtered.length === 0 ? (
+            <p className="p-3 text-sm text-slate-500">
+              No HSN/SAC codes match this search.
+            </p>
+          ) : (
+            <div className="max-h-60 overflow-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(null);
+                  setOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-slate-50"
+              >
+                <span className="w-4" />
+                No HSN code{!value && <Check size={14} className="ml-auto" />}
+              </button>
+              {filtered.map((option) => (
+                <button
+                  type="button"
+                  key={option.id}
+                  onClick={() => {
+                    onChange(option.id);
+                    setOpen(false);
+                  }}
+                  className="flex w-full items-start gap-2 rounded px-2 py-2 text-left text-sm hover:bg-slate-50"
+                >
+                  <span className="w-4 pt-0.5">
+                    {option.id === value && <Check size={14} />}
+                  </span>
+                  <span>
+                    <span className="font-medium">{option.code}</span>
+                    {option.description && (
+                      <span className="block text-xs text-slate-500">
+                        {option.description}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-rose-700">
+          {error}{" "}
+          <button type="button" onClick={onRetry} className="underline">
+            Retry
+          </button>
+        </p>
+      )}
+      <p className="mt-1 text-[10px] text-slate-500">
+        Optional. HSN tax details can also be managed in Product Tax Mapping.
+      </p>
+    </div>
+  );
+}
+
 function emptyForm(): CreateProductRequest {
   return {
     name: "",
@@ -67,6 +230,7 @@ function emptyForm(): CreateProductRequest {
     wholesalePrice: "",
     categoryId: "",
     collectionId: null,
+    hsnSacId: null,
     shortDescription: "",
     description: "",
     fabric: "",
@@ -162,6 +326,9 @@ export default function ProductsPage() {
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
+  const [hsnOptions, setHsnOptions] = useState<HsnOption[]>([]);
+  const [hsnLoading, setHsnLoading] = useState(true);
+  const [hsnError, setHsnError] = useState("");
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -200,6 +367,21 @@ export default function ProductsPage() {
     }
   }
 
+  async function loadHsnOptions() {
+    setHsnLoading(true);
+    setHsnError("");
+    try {
+      const response = await api.get("/api/admin/settings/hsn");
+      setHsnOptions(
+        (response.data.items ?? []).filter((item: HsnOption) => item.isActive),
+      );
+    } catch (caught: unknown) {
+      setHsnError(apiErrorMessage(caught, "Could not load HSN/SAC codes."));
+    } finally {
+      setHsnLoading(false);
+    }
+  }
+
   useEffect(() => {
     void loadProducts();
     void Promise.all([
@@ -214,6 +396,10 @@ export default function ProductsPage() {
         setError(apiErrorMessage(caught, "Could not load catalogue filters.")),
       );
   }, [page, search, categoryFilter, collectionFilter, activeFilter]);
+
+  useEffect(() => {
+    void loadHsnOptions();
+  }, []);
 
   const orderedImages = useMemo(() => draftImages, [draftImages]);
 
@@ -242,6 +428,7 @@ export default function ProductsPage() {
       wholesalePrice: product.wholesalePrice ?? "",
       categoryId: product.categoryId,
       collectionId: product.collectionId,
+      hsnSacId: product.hsnSacId,
       shortDescription: product.shortDescription,
       description: product.description,
       fabric: product.fabric,
@@ -291,19 +478,25 @@ export default function ProductsPage() {
     const currentCount = draftImages.length;
     if (currentCount + additions.length > 12) {
       setError("A product can have at most 12 images.");
-      toast.error("Too many images", { description: "A product can have at most 12 images." });
+      toast.error("Too many images", {
+        description: "A product can have at most 12 images.",
+      });
       return;
     }
     for (const file of additions) {
       const extension = "." + (file.name.split(".").pop()?.toLowerCase() ?? "");
       if (file.size > MAX_FILE_BYTES) {
         setError("Each image must be 10 MB or smaller.");
-        toast.error("Image too large", { description: "The selected image exceeds the 10 MB file size limit." });
+        toast.error("Image too large", {
+          description: "The selected image exceeds the 10 MB file size limit.",
+        });
         return;
       }
       if (file.size === 0 || ACCEPTED_TYPES[extension] !== file.type) {
         setError("Choose JPG, JPEG, PNG, or WEBP images.");
-        toast.error("Invalid image format", { description: "Please upload JPG, PNG or WEBP images only." });
+        toast.error("Invalid image format", {
+          description: "Please upload JPG, PNG or WEBP images only.",
+        });
         return;
       }
     }
@@ -355,12 +548,18 @@ export default function ProductsPage() {
     }
     if (!form.categoryId) {
       setError("Please select a category.");
-      toast.error("Category required", { description: "Please select a category for this product." });
+      toast.error("Category required", {
+        description: "Please select a category for this product.",
+      });
       return;
     }
     const wholesalePrice = form.wholesalePrice.trim();
-    if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(wholesalePrice) || Number(wholesalePrice) <= 0) {
-      const message = "Enter a valid wholesale price greater than zero, with up to two decimal places.";
+    if (
+      !/^\d{1,10}(?:\.\d{1,2})?$/.test(wholesalePrice) ||
+      Number(wholesalePrice) <= 0
+    ) {
+      const message =
+        "Enter a valid wholesale price greater than zero, with up to two decimal places.";
       setWholesalePriceError(message);
       toast.error("Wholesale price required", { description: message });
       return;
@@ -450,11 +649,26 @@ export default function ProductsPage() {
       setDraftImages([]);
       setForm(emptyForm());
       await loadProducts();
-      toast.success(editing ? "Product updated" : "Product created", { description: editing ? "Your product changes have been saved." : "The product has been added to the catalogue." });
+      toast.success(editing ? "Product updated" : "Product created", {
+        description: editing
+          ? "Your product changes have been saved."
+          : "The product has been added to the catalogue.",
+      });
     } catch (caught: unknown) {
-      const result = productSaveError(caught, Boolean(editing), form.sku.trim().toUpperCase());
-      const response = (caught as { response?: { data?: { error?: { field?: string; message?: string } } } }).response?.data?.error;
-      if (response?.field === "wholesalePrice") setWholesalePriceError(response.message ?? result.message);
+      const result = productSaveError(
+        caught,
+        Boolean(editing),
+        form.sku.trim().toUpperCase(),
+      );
+      const response = (
+        caught as {
+          response?: {
+            data?: { error?: { field?: string; message?: string } };
+          };
+        }
+      ).response?.data?.error;
+      if (response?.field === "wholesalePrice")
+        setWholesalePriceError(response.message ?? result.message);
       toast.error(result.title, { description: result.message });
     } finally {
       setSaving(false);
@@ -464,7 +678,11 @@ export default function ProductsPage() {
   async function deleteOne(product: AdminProduct) {
     try {
       const result = await deleteProduct(product.id);
-      toast.success(result.deactivated ? "Product deactivated because stock records must be preserved." : "Product deleted successfully.");
+      toast.success(
+        result.deactivated
+          ? "Product deactivated because stock records must be preserved."
+          : "Product deleted successfully.",
+      );
       await loadProducts();
     } catch (caught: unknown) {
       toast.error(apiErrorMessage(caught, "The product could not be deleted."));
@@ -473,7 +691,24 @@ export default function ProductsPage() {
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
-      <ConfirmDialog open={Boolean(deleteTarget)} onOpenChange={open => { if (!open) setDeleteTarget(null); }} title="Delete product?" description={deleteTarget ? `Delete “${deleteTarget.name}”? Products with stock history will be deactivated to preserve records.` : "This action cannot be undone."} confirmText="Delete product" variant="destructive" onConfirm={async () => { if (deleteTarget) await deleteOne(deleteTarget); setDeleteTarget(null); }} />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Delete product?"
+        description={
+          deleteTarget
+            ? `Delete “${deleteTarget.name}”? Products with stock history will be deactivated to preserve records.`
+            : "This action cannot be undone."
+        }
+        confirmText="Delete product"
+        variant="destructive"
+        onConfirm={async () => {
+          if (deleteTarget) await deleteOne(deleteTarget);
+          setDeleteTarget(null);
+        }}
+      />
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="text-xs uppercase tracking-[.18em] text-[#9a7547]">
@@ -566,13 +801,14 @@ export default function ProductsPage() {
       </div>
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1200px] text-left text-sm">
+          <table className="w-full min-w-[1320px] text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">Product</th>
                 <th className="px-4 py-3">SKU</th>
                 <th className="px-4 py-3">Wholesale price / piece</th>
                 <th className="px-4 py-3">Category / Collection</th>
+                <th className="px-4 py-3">HSN Code</th>
                 <th className="px-4 py-3">MOQ</th>
                 <th className="px-4 py-3">Flags</th>
                 <th className="px-4 py-3">Status</th>
@@ -583,7 +819,7 @@ export default function ProductsPage() {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     className="px-4 py-16 text-center text-slate-500"
                   >
                     <LoaderCircle
@@ -596,7 +832,7 @@ export default function ProductsPage() {
               ) : products.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     className="px-4 py-16 text-center text-slate-500"
                   >
                     No products found. Add a product or adjust your filters.
@@ -634,14 +870,25 @@ export default function ProductsPage() {
                       {product.sku}
                     </td>
                     <td className="px-4 py-3 font-medium tabular-nums">
-                      {product.wholesalePrice === null
-                        ? <span className="text-amber-700">Not configured</span>
-                        : new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Number(product.wholesalePrice))}
+                      {product.wholesalePrice === null ? (
+                        <span className="text-amber-700">Not configured</span>
+                      ) : (
+                        new Intl.NumberFormat("en-IN", {
+                          style: "currency",
+                          currency: "INR",
+                        }).format(Number(product.wholesalePrice))
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <p>{product.category.name}</p>
                       <p className="text-xs text-slate-500">
                         {product.collection?.name ?? "No collection"}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p>{product.hsnSac?.code ?? "—"}</p>
+                      <p className="max-w-48 truncate text-xs text-slate-500">
+                        {product.hsnSac?.description ?? "Not assigned"}
                       </p>
                     </td>
                     <td className="px-4 py-3">
@@ -692,14 +939,16 @@ export default function ProductsPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => { window.location.href = `/admin/products/${product.id}/price-history`; }}
+                        onClick={() => {
+                          window.location.href = `/admin/products/${product.id}/price-history`;
+                        }}
                         className="mr-3 text-xs font-medium text-slate-600 hover:underline"
                       >
                         Price history
                       </button>
                       <button
                         type="button"
-            onClick={() => setDeleteTarget(product)}
+                        onClick={() => setDeleteTarget(product)}
                         className="text-xs font-medium text-rose-700 hover:underline"
                       >
                         Delete / deactivate
@@ -746,7 +995,8 @@ export default function ProductsPage() {
               {editing ? "Edit product" : "Add product"}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              Wholesale pricing is internal and is never shown on the public storefront.
+              Wholesale pricing is internal and is never shown on the public
+              storefront.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={(event) => void submit(event)} className="space-y-5">
@@ -770,7 +1020,9 @@ export default function ProductsPage() {
                 />
               </label>
               <label>
-                <span className={labelClass}>Wholesale Price (Per Piece) *</span>
+                <span className={labelClass}>
+                  Wholesale Price (Per Piece) *
+                </span>
                 <input
                   type="number"
                   min="0.01"
@@ -779,15 +1031,32 @@ export default function ProductsPage() {
                   inputMode="decimal"
                   placeholder="Enter price per piece"
                   value={form.wholesalePrice}
-                  onChange={(event) => updateField("wholesalePrice", event.target.value)}
+                  onChange={(event) =>
+                    updateField("wholesalePrice", event.target.value)
+                  }
                   aria-invalid={Boolean(wholesalePriceError)}
                   aria-describedby="wholesale-price-help wholesale-price-error"
-                  className={inputClass + (wholesalePriceError ? " border-rose-500" : "")}
+                  className={
+                    inputClass + (wholesalePriceError ? " border-rose-500" : "")
+                  }
                 />
-                <span id="wholesale-price-help" className="mt-1 block text-[10px] leading-4 text-slate-500">
-                  This is the wholesale selling price for one piece. It will be used as the default price when creating sales orders. It will not be displayed on the public storefront.
+                <span
+                  id="wholesale-price-help"
+                  className="mt-1 block text-[10px] leading-4 text-slate-500"
+                >
+                  This is the wholesale selling price for one piece. It will be
+                  used as the default price when creating sales orders. It will
+                  not be displayed on the public storefront.
                 </span>
-                {wholesalePriceError && <span id="wholesale-price-error" role="alert" className="mt-1 block text-xs text-rose-700">{wholesalePriceError}</span>}
+                {wholesalePriceError && (
+                  <span
+                    id="wholesale-price-error"
+                    role="alert"
+                    className="mt-1 block text-xs text-rose-700"
+                  >
+                    {wholesalePriceError}
+                  </span>
+                )}
               </label>
               <label>
                 <span className={labelClass}>Category *</span>
@@ -827,6 +1096,15 @@ export default function ProductsPage() {
                     ))}
                 </select>
               </label>
+              <HsnCodeSelect
+                value={form.hsnSacId}
+                options={hsnOptions}
+                selectedFallback={editing?.hsnSac ?? null}
+                loading={hsnLoading}
+                error={hsnError}
+                onChange={(hsnSacId) => updateField("hsnSacId", hsnSacId)}
+                onRetry={() => void loadHsnOptions()}
+              />
               <label>
                 <span className={labelClass}>Fabric</span>
                 <input

@@ -1347,7 +1347,8 @@ export default function AdminLeadDetailPage({
             <select
               value={lead.stage}
               onChange={async (e) => {
-                if (e.target.value === "LOST") {
+                const requestedStage = e.currentTarget.value as LeadDetail["stage"];
+                if (requestedStage === "LOST") {
                   setLostReason("");
                   setLostNotes("");
                   setCompetitorName("");
@@ -1357,14 +1358,12 @@ export default function AdminLeadDetailPage({
                   return;
                 }
                 try {
-                  await api.patch(`/api/admin/leads/${lead.id}/stage`, {
-                    stage: e.target.value,
+                  const response = await api.patch(`/api/admin/leads/${lead.id}/stage`, {
+                    stage: requestedStage,
                   });
+                  const confirmedStage = response.data.data.stage as LeadDetail["stage"];
+                  setLead((current) => current ? { ...current, stage: confirmedStage } : current);
                   await refreshLeadActivity();
-                  setLead((current) => current ? {
-                    ...current,
-                    stage: e.target.value as LeadDetail["stage"],
-                  } : current);
                   toast.success("Lead stage updated.");
                 } catch {
                   toast.error("Stage update failed or is not permitted.");

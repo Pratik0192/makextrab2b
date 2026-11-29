@@ -79,7 +79,7 @@ export function parseLeadSubmission(value: unknown): LeadValidationResult {
   const businessType = getEnum("businessType", "Business type", BUSINESS_TYPES);
   const gstinRaw = getOptionalText("gstin", "GSTIN", 15);
   const gstin = gstinRaw?.toUpperCase() ?? null;
-  if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(gstin)) errors.gstin = "Enter a valid 15-character GSTIN, or leave this field blank.";
+  if (gstin && !isValidGSTIN(gstin)) errors.gstin = "Enter a valid 15-character GSTIN, or leave this field blank.";
 
   const website = parseUrl(input.website, "website", "Website", errors);
   const socialMediaUrl = parseUrl(input.socialMediaUrl, "socialMediaUrl", "Instagram or social media URL", errors);
@@ -87,7 +87,7 @@ export function parseLeadSubmission(value: unknown): LeadValidationResult {
   const mobile = normalizePhone(input.mobile, "mobile", "Mobile number", errors, true);
   const whatsappNumber = normalizePhone(input.whatsappNumber, "whatsappNumber", "WhatsApp number", errors, false);
   const email = getText("email", "Email", 254, true).toLowerCase();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) errors.email = "Enter a valid email address.";
+  if (email && !isValidEmail(email)) errors.email = "Enter a valid email address.";
   const preferredContactMethod = getEnum("preferredContactMethod", "preferred contact method", CONTACT_METHODS);
   const city = getText("city", "City", 100, true);
   const state = getText("state", "State", 100, true);
@@ -191,7 +191,7 @@ export function parseLeadSubmission(value: unknown): LeadValidationResult {
   };
 }
 
-function normalizePhone(value: unknown, key: string, label: string, errors: Record<string, string>, required: boolean): string | null {
+export function normalizePhone(value: unknown, key: string, label: string, errors: Record<string, string>, required: boolean): string | null {
   if (value === undefined || value === null || value === "") {
     if (required) errors[key] = `Please enter ${label.toLowerCase()}.`;
     return null;
@@ -204,6 +204,14 @@ function normalizePhone(value: unknown, key: string, label: string, errors: Reco
   const normalized = trimmed.replace(/[\s()-]/g, "");
   if (!/^\+?[0-9]{7,15}$/.test(normalized)) errors[key] = `Enter a valid ${label.toLowerCase()} with 7 to 15 digits.`;
   return normalized;
+}
+
+export function isValidGSTIN(value: string): boolean {
+  return /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(value);
+}
+
+export function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 }
 
 function parseUrl(value: unknown, key: string, label: string, errors: Record<string, string>): string | null {

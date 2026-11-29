@@ -46,10 +46,10 @@ export async function POST(request: NextRequest) {
     if (!orderDiscount.isFinite() || orderDiscount.isNegative() || orderDiscount.decimalPlaces() > 2 || orderDiscount.gt(lineNet)) throw new Error("Order discount cannot exceed the value remaining after line discounts.");
     const itemNet = lineNet.minus(orderDiscount);
     const orderNumber = await nextSalesOrderNumber();
-    const deliveryAddress = customer.deliveryAddress ?? customer.businessAddress;
-    const deliveryCity = customer.deliveryCity ?? customer.city;
-    const deliveryState = customer.deliveryState ?? customer.state;
-    const deliveryPincode = customer.deliveryPincode ?? customer.pincode;
+    const deliveryAddress = customer.deliveryAddress || customer.businessAddress || null;
+    const deliveryCity = customer.deliveryCity || customer.city || null;
+    const deliveryState = customer.deliveryState || customer.state || null;
+    const deliveryPincode = customer.deliveryPincode || customer.pincode || null;
     const order = await prisma.salesOrder.create({
       data: {
         orderNumber, customerId: customer.id, createdById: user.id, assignedSalesExecutiveId: customer.assignedSalesExecutiveId,

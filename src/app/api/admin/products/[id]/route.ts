@@ -36,11 +36,26 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const collection = await prisma.collection.findUnique({ where: { id: parsed.data.collectionId }, select: { id: true } });
     if (!collection) return apiError(400, "INVALID_COLLECTION", "Select an existing collection.", undefined, "collectionId");
   }
+  if (parsed.data.hsnSacId) {
+    const selected = await prisma.hsnSac.findUnique({ where: { id: parsed.data.hsnSacId }, select: { id: true, isActive: true } });
+    if (!selected) return apiError(400, "INVALID_HSN", "Select an existing HSN/SAC code.", undefined, "hsnSacId");
+    if (!selected.isActive) {
+      const current = await prisma.product.findUnique({ where: { id }, select: { hsnSacId: true } });
+      if (current?.hsnSacId !== selected.id) return apiError(400, "INVALID_HSN", "Select an active HSN/SAC code.", undefined, "hsnSacId");
+    }
+  }
   try {
     const product = await prisma.$transaction(async (tx) => {
-      const previous = await tx.product.findUnique({ where: { id }, select: { wholesalePrice: true } });
+      const previous = await tx.product.findUnique({ where: { id }, select: { wholesalePrice: true, hsnSacId: true } });
       if (!previous) throw new Error("PRODUCT_NOT_FOUND");
-      const updated = await tx.product.update({ where: { id }, data: productData, include: adminProductInclude });
+      const { categoryId, collectionId, hsnSacId, ...scalarData } = productData;
+      const updateData = {
+        ...scalarData,
+        ...(categoryId !== undefined ? { category: { connect: { id: categoryId } } } : {}),
+        ...(collectionId !== undefined ? { collection: collectionId ? { connect: { id: collectionId } } : { disconnect: true } } : {}),
+        ...(hsnSacId !== undefined ? { hsnSac: hsnSacId ? { connect: { id: hsnSacId } } : { disconnect: true } } : {}),
+      };
+      const updated = await tx.product.update({ where: { id }, data: updateData, include: adminProductInclude });
       const nextPrice = productData.wholesalePrice;
       if (nextPrice && (!previous.wholesalePrice || !previous.wholesalePrice.equals(nextPrice))) {
         await tx.productPriceHistory.create({ data: { productId: id, previousPrice: previous.wholesalePrice, newPrice: nextPrice, updatedById: auth.id } });
@@ -52,7 +67,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     if (error instanceof Error && error.message === "PRODUCT_NOT_FOUND") return apiError(404, "NOT_FOUND", "Product was not found.");
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return apiError(409, "DUPLICATE_SKU", "This SKU is already assigned to another product.", undefined, "sku");
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") return apiError(404, "NOT_FOUND", "Product was not found.");
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return apiError(400, "INVALID_REFERENCE", "The selected category or collection is no longer available.");
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return apiError(400, "INVALID_REFERENCE", "The selected category, collection or HSN/SAC code is no longer available.");
     console.error("Product update failed", error);
     return apiError(500, "PRODUCT_UPDATE_FAILED", "The product could not be updated. Please try again.");
   }

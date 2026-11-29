@@ -8,6 +8,8 @@ type Row = {
   id: string;
   customerCode: string;
   businessName: string;
+  businessType: string;
+  source: "LEAD" | "MANUAL";
   buyerName: string;
   mobile: string;
   email: string;
@@ -28,6 +30,7 @@ export default function CustomerWorkspace() {
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
   const [businessType, setBusinessType] = useState("");
+  const [source, setSource] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
@@ -46,6 +49,7 @@ export default function CustomerWorkspace() {
             city,
             state,
             businessType,
+            source,
             from,
             to,
             assignedTo,
@@ -68,6 +72,7 @@ export default function CustomerWorkspace() {
     city,
     state,
     businessType,
+    source,
     from,
     to,
     assignedTo,
@@ -81,7 +86,7 @@ export default function CustomerWorkspace() {
         <div>
           <h2 className="text-xl font-semibold">Customers</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Customer master records created from qualified leads.
+            Lead-originated and manually created customer records.
           </p>
         </div>
         <div className="flex gap-2">
@@ -151,6 +156,9 @@ export default function CustomerWorkspace() {
               <option key={x}>{x}</option>
             ))}
           </select>
+          <select aria-label="Customer source" value={source} onChange={(e) => { setSource(e.target.value); setPage(1); }} className="rounded border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">All sources</option><option value="LEAD">Lead</option><option value="MANUAL">Manual</option>
+          </select>
           <select
             aria-label="Sort customers"
             value={sort}
@@ -198,18 +206,20 @@ export default function CustomerWorkspace() {
         </div>
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
-        <table className="w-full min-w-[1000px] text-left text-sm">
+        <table className="w-full min-w-[1250px] text-left text-sm">
           <thead className="bg-slate-50 text-xs text-slate-500">
             <tr>
               {[
                 "Customer",
+                "Source",
+                "Business type",
                 "Buyer",
                 "Contact",
                 "GSTIN",
                 "Location",
                 "Executive",
                 "Status",
-                "Converted",
+                "Added",
               ].map((x) => (
                 <th key={x} className="px-4 py-3">
                   {x}
@@ -220,13 +230,13 @@ export default function CustomerWorkspace() {
           <tbody className="divide-y">
             {error ? (
               <tr>
-                <td colSpan={8} className="p-8 text-center text-rose-700">
+                <td colSpan={10} className="p-8 text-center text-rose-700">
                   {error}
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={8} className="p-8 text-center text-slate-500">
+                <td colSpan={10} className="p-8 text-center text-slate-500">
                   No customers found.
                 </td>
               </tr>
@@ -244,6 +254,8 @@ export default function CustomerWorkspace() {
                       {c.businessName}
                     </span>
                   </td>
+                  <td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs ${c.source === "LEAD" ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-700"}`}>{c.source === "LEAD" ? "Lead" : "Manual"}</span></td>
+                  <td className="px-4 py-3">{c.businessType.charAt(0) + c.businessType.slice(1).toLowerCase()}</td>
                   <td className="px-4 py-3">{c.buyerName}</td>
                   <td className="px-4 py-3">
                     {c.mobile}
@@ -252,9 +264,7 @@ export default function CustomerWorkspace() {
                     </span>
                   </td>
                   <td className="px-4 py-3">{c.gstin || "—"}</td>
-                  <td className="px-4 py-3">
-                    {c.city}, {c.state}
-                  </td>
+                  <td className="px-4 py-3">{[c.city, c.state].filter(Boolean).join(", ") || "—"}</td>
                   <td className="px-4 py-3">
                     {c.assignedSalesExecutive
                       ? `${c.assignedSalesExecutive.firstName} ${c.assignedSalesExecutive.lastName}`
