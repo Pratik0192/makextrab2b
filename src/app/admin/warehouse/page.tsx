@@ -95,13 +95,13 @@ export default function WarehousePage() {
     label: string,
     required = false,
   ) => (
-    <label className="block text-sm font-medium">
+    <label className="block text-sm font-medium text-slate-400">
       {label}
       <input
         required={required}
         value={String(form[key] ?? "")}
         onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-        className="mt-1 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+        className="mt-1 h-10 w-full rounded-md border border-[#3e3f47] px-3 font-normal bg-[#2c2e35] focus:border-[#398a88] focus:outline-none focus:ring-0 text-gray-200"
       />
     </label>
   );
@@ -214,14 +214,14 @@ export default function WarehousePage() {
                         <button
                           aria-label={`Edit ${item.name}`}
                           onClick={() => start(item)}
-                          className="rounded p-2 text-slate-500 hover:bg-slate-100"
+                          className="rounded p-2 text-slate-500 hover:bg-slate-900"
                         >
                           <Pencil size={16} />
                         </button>
                         <button
                           aria-label={`Delete ${item.name}`}
                           onClick={() => setDeleteTarget(item)}
-                          className="rounded p-2 text-rose-600 hover:bg-rose-50"
+                          className="rounded p-2 text-rose-600 hover:bg-slate-900"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -259,13 +259,13 @@ export default function WarehousePage() {
         <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">
           <form
             onSubmit={(e) => void save(e)}
-            className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+            className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl bg-[#2c2e35] border border-[#56575E] p-6 shadow-xl"
           >
             <div>
-              <h3 className="text-lg font-semibold">
+              <h3 className="text-lg text-slate-200 font-semibold">
                 {editing ? "Edit" : "Add"} warehouse
               </h3>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-400">
                 Set location and contact details.
               </p>
             </div>
@@ -279,14 +279,14 @@ export default function WarehousePage() {
               {field("pincode", "Pincode")}
               {field("contactPerson", "Contact person")}
               {field("contactPhone", "Contact phone")}
-              <label className="flex items-center gap-2 pt-6 text-sm bg-white">
+              <label className="flex items-center pt-6 text-sm bg-[#2c2e35] text-slate-300">
                 <input
                   type="checkbox"
                   checked={form.isActive ?? true}
                   onChange={(e) =>
                     setForm({ ...form, isActive: e.target.checked })
                   }
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border border-slate-300-[#9D174D] focus:outline-none focus:ring-1 focus:ring-[#9D174D]"
+                  className="w-[20%] rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border focus:outline-none"
                 />{" "}
                 Active
               </label>
@@ -296,7 +296,7 @@ export default function WarehousePage() {
                 type="button"
                 onClick={() => setOpen(false)}
                 disabled={busy}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm"
+                className="rounded-md border border-gray-600 text-gray-400 px-4 py-2 text-sm"
               >
                 Cancel
               </button>

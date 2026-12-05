@@ -205,8 +205,12 @@ export default function InventoryPage() {
   };
   const completeTransfer = async () => {
     const product = products.find((p) => p.id === transferForm.productId);
-    const source = warehouses.find((w) => w.id === transferForm.sourceWarehouseId);
-    const destination = warehouses.find((w) => w.id === transferForm.destinationWarehouseId);
+    const source = warehouses.find(
+      (w) => w.id === transferForm.sourceWarehouseId,
+    );
+    const destination = warehouses.find(
+      (w) => w.id === transferForm.destinationWarehouseId,
+    );
     if (!product || !source || !destination) return;
     setTransferConfirmOpen(false);
     setBusy(true);
@@ -232,27 +236,34 @@ export default function InventoryPage() {
   };
   return (
     <section className="mx-auto max-w-7xl space-y-5">
-      <ConfirmDialog open={transferConfirmOpen} onOpenChange={setTransferConfirmOpen} title="Confirm warehouse transfer?" description={`Transfer ${transferForm.quantity} × ${products.find(p => p.id === transferForm.productId)?.name ?? "product"} from ${warehouses.find(w => w.id === transferForm.sourceWarehouseId)?.name ?? "source warehouse"} to ${warehouses.find(w => w.id === transferForm.destinationWarehouseId)?.name ?? "destination warehouse"}?`} confirmText="Transfer stock" onConfirm={completeTransfer} />
+      <ConfirmDialog
+        open={transferConfirmOpen}
+        onOpenChange={setTransferConfirmOpen}
+        title="Confirm warehouse transfer?"
+        description={`Transfer ${transferForm.quantity} × ${products.find((p) => p.id === transferForm.productId)?.name ?? "product"} from ${warehouses.find((w) => w.id === transferForm.sourceWarehouseId)?.name ?? "source warehouse"} to ${warehouses.find((w) => w.id === transferForm.destinationWarehouseId)?.name ?? "destination warehouse"}?`}
+        confirmText="Transfer stock"
+        onConfirm={completeTransfer}
+      />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs uppercase tracking-[.18em] text-[#9a7547]">
+          <p className="text-xs uppercase tracking-[.18em] text-[#9D174D]">
             Catalogue &amp; inventory
           </p>
-          <h2 className="mt-1 font-serif text-3xl text-slate-800">Inventory</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <h2 className="mt-1 font-serif text-3xl text-[#9D174D]">Inventory</h2>
+          <p className="mt-1 text-sm text-slate-400">
             Review available stock and record traceable movements.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() => start("in")}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm"
+            className="inline-flex items-center gap-2 rounded-md bg-[#9D174D] px-3 py-2.5 text-sm text-white"
           >
             <ArrowDownToLine size={16} /> Stock in
           </button>
           <button
             onClick={() => start("out")}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm"
+            className="inline-flex items-center gap-2 rounded-md bg-[#9D174D] px-3 py-2.5 text-sm text-white"
           >
             <ArrowUpFromLine size={16} /> Stock out
           </button>
@@ -274,70 +285,71 @@ export default function InventoryPage() {
               });
               setTransferOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm"
+            className="inline-flex items-center gap-2 rounded-md bg-[#9D174D] px-3 py-2.5 text-sm text-white"
           >
             <ArrowLeftRight size={16} /> Transfer
           </button>
           <button
             onClick={() => void showLedger()}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm"
+            className="inline-flex items-center gap-2 rounded-md bg-[#9D174D] px-3 py-2.5 text-sm text-white"
           >
             <History size={16} /> Ledger
           </button>
           <button
             onClick={() => void showTransfers()}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm"
+            className="inline-flex items-center gap-2 rounded-md bg-[#9D174D] px-3 py-2.5 text-sm text-white"
           >
             Transfer history
           </button>
         </div>
       </div>
-      <div className="rounded-lg border border-slate-300 bg-white">
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-300 p-4">
-          <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-md border border-slate-300 px-3">
-            <Search size={16} className="text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search product or SKU"
-              className="bg-white h-10 w-full text-sm outline-none"
-            />
-          </label>
-          <select
-            value={warehouseId}
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-full bg-[#2c2e35] border border-[#3e3f47] hover:border-[#398a88] px-3">
+          <Search size={16} className="text-slate-400" />
+          <input
+            value={search}
             onChange={(e) => {
-              setWarehouseId(e.target.value);
+              setSearch(e.target.value);
               setPage(1);
             }}
-            className="h-10 rounded-md border border-slate-300 px-3 text-sm bg-white"
-          >
-            <option value="">All warehouses</option>
-            {warehouses.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name} ({w.code})
-              </option>
-            ))}
-          </select>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={lowStock}
-              onChange={(e) => {
-                setLowStock(e.target.checked);
-                setPage(1);
-              }}
-            />{" "}
-            Low stock only
-          </label>
-        </div>
+            placeholder="Search product or SKU"
+            className="bg-[#2c2e35] h-10 w-full text-sm outline-none text-gray-200 rounded-full"
+          />
+        </label>
+        <select
+          value={warehouseId}
+          onChange={(e) => {
+            setWarehouseId(e.target.value);
+            setPage(1);
+          }}
+          className="h-10 rounded-md border border-slate-300 px-3 text-sm bg-white"
+        >
+          <option value="">All warehouses</option>
+          {warehouses.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name} ({w.code})
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          <input
+            type="checkbox"
+            checked={lowStock}
+            onChange={(e) => {
+              setLowStock(e.target.checked);
+              setPage(1);
+            }}
+          />{" "}
+          Low stock only
+        </label>
+      </div>
+
+      <div className="rounded-xl border border-[#56575E] bg-[#2c2e35]">
         <div className="overflow-x-auto">
-          <table className="w-full text-center text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-4 py-3">Product</th>
+          <table className="w-full text-center text-sm rounded-xl">
+            <thead className="bg-[#2c2e35] text-xs rounded-t-xl uppercase text-slate-500">
+              <tr className="border-b border-[#56575E] py-1 text-slate-200">
+                <th className="px-4 py-3 rounded-tl-xl">Product</th>
                 <th className="px-4 py-3">Warehouse</th>
                 <th className="px-4 py-3">On hand</th>
                 <th className="px-4 py-3">Reserved</th>
@@ -345,10 +357,10 @@ export default function InventoryPage() {
                 <th className="px-4 py-3">Available</th>
                 <th className="px-4 py-3">Reorder at</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Actions</th>
+                <th className="px-4 py-3 rounded-tr-xl">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-300 text-center">
+            <tbody className="divide-y divide-[#56575E] text-center">
               {loading ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center">
@@ -363,14 +375,14 @@ export default function InventoryPage() {
                 </tr>
               ) : (
                 rows.map((b) => (
-                  <tr key={b.id}>
+                  <tr key={b.id} className="text-slate-300">
                     <td className="px-4 py-3">
                       <p className="font-medium">{b.product.name}</p>
-                      <p className="text-xs text-slate-500">{b.product.sku}</p>
+                      <p className="text-xs text-slate-400">{b.product.sku}</p>
                     </td>
                     <td className="px-4 py-3">
                       {b.warehouse.name}
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-400">
                         {b.warehouse.code}
                       </p>
                     </td>
@@ -383,7 +395,7 @@ export default function InventoryPage() {
                     <td className="px-4 py-3">{b.reorderLevel ?? "—"}</td>
                     <td className="px-4 py-3">
                       <span
-                        className={`rounded-full px-2.5 py-1 text-xs ${b.stockStatus === "IN_STOCK" ? "bg-emerald-50 text-emerald-700" : b.stockStatus === "LOW_STOCK" ? "bg-amber-50 text-amber-700" : "bg-rose-50 text-rose-700"}`}
+                        className={`rounded-full px-2.5 py-1 font-semibold text-xs ${b.stockStatus === "IN_STOCK" ? "bg-gray-800 text-emerald-500" : b.stockStatus === "LOW_STOCK" ? "bg-gray-800 text-amber-500" : "bg-gray-800 text-rose-500"}`}
                       >
                         {b.stockStatus.replaceAll("_", " ")}
                       </span>
@@ -404,7 +416,7 @@ export default function InventoryPage() {
             </tbody>
           </table>
         </div>
-        <div className="flex items-center justify-between border-t border-slate-300 px-5 py-3 text-xs text-slate-500">
+        <div className="flex items-center justify-between border-t border-[#56575E] px-5 py-3 text-xs text-slate-500">
           <span>
             Page {page} of {totalPages}
           </span>
@@ -412,14 +424,14 @@ export default function InventoryPage() {
             <button
               disabled={page <= 1}
               onClick={() => setPage(page - 1)}
-              className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-40"
+              className="rounded border border-slate-200 px-3 py-1.5 disabled:opacity-40"
             >
               Previous
             </button>
             <button
               disabled={page >= totalPages}
               onClick={() => setPage(page + 1)}
-              className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-40"
+              className="rounded border border-slate-200 px-3 py-1.5 disabled:opacity-40"
             >
               Next
             </button>
@@ -430,21 +442,21 @@ export default function InventoryPage() {
         <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">
           <form
             onSubmit={(e) => void submit(e)}
-            className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+            className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl bg-[#2c2e35] border border-[#56575E] p-6 shadow-xl"
           >
             <div>
-              <h3 className="text-lg font-semibold">
+              <h3 className="text-lg text-slate-200 font-semibold">
                 {mode === "in"
                   ? "Stock in"
                   : mode === "out"
                     ? "Stock out"
                     : "Stock adjustment"}
               </h3>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-400">
                 Every operation is recorded in the stock ledger.
               </p>
             </div>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-slate-300">
               Product
               <select
                 required
@@ -452,7 +464,7 @@ export default function InventoryPage() {
                 onChange={(e) =>
                   setForm({ ...form, productId: e.target.value })
                 }
-                className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
               >
                 <option value="">Select product</option>
                 {products.map((p) => (
@@ -462,7 +474,7 @@ export default function InventoryPage() {
                 ))}
               </select>
             </label>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-slate-300">
               Warehouse
               <select
                 required
@@ -470,7 +482,7 @@ export default function InventoryPage() {
                 onChange={(e) =>
                   setForm({ ...form, warehouseId: e.target.value })
                 }
-                className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
               >
                 <option value="">Select warehouse</option>
                 {warehouses.map((w) => (
@@ -481,7 +493,7 @@ export default function InventoryPage() {
               </select>
             </label>
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm font-medium">
+              <label className="block text-sm font-medium text-slate-300">
                 {mode === "adjustment" ? "Quantity difference" : "Quantity"}
                 <input
                   required
@@ -492,7 +504,7 @@ export default function InventoryPage() {
                   onChange={(e) =>
                     setForm({ ...form, quantity: e.target.value })
                   }
-                  className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                  className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
                 />
                 {mode === "adjustment" && (
                   <span className="mt-1 block text-xs font-normal text-slate-500">
@@ -501,7 +513,7 @@ export default function InventoryPage() {
                 )}
               </label>
               {mode === "adjustment" && (
-                <label className="block text-sm font-medium">
+                <label className="block text-sm font-medium text-slate-300">
                   Adjustment direction
                   <select
                     value={adjustDirection}
@@ -510,7 +522,7 @@ export default function InventoryPage() {
                         e.target.value as "increase" | "decrease",
                       )
                     }
-                    className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                    className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
                   >
                     <option value="increase">Increase</option>
                     <option value="decrease">Decrease</option>
@@ -518,7 +530,7 @@ export default function InventoryPage() {
                 </label>
               )}
               {mode === "in" && (
-                <label className="block text-sm font-medium">
+                <label className="block text-sm font-medium text-slate-300">
                   Reorder level (optional)
                   <input
                     type="number"
@@ -528,12 +540,12 @@ export default function InventoryPage() {
                     onChange={(e) =>
                       setForm({ ...form, reorderLevel: e.target.value })
                     }
-                    className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                    className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
                   />
                 </label>
               )}
             </div>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-slate-300">
               Reason {mode === "in" ? "(optional)" : "*"}
               <input
                 required={mode !== "in"}
@@ -547,26 +559,26 @@ export default function InventoryPage() {
                       ? "Reason for stock out"
                       : "Reason for receipt (optional)"
                 }
-                className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
               />
             </label>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-slate-300">
               Reference (optional)
               <input
                 value={form.reference}
                 onChange={(e) =>
                   setForm({ ...form, reference: e.target.value })
                 }
-                className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
               />
             </label>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-slate-300">
               Notes (optional)
               <textarea
                 rows={2}
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                className="mt-1.5 w-full rounded-md border border-slate-300 p-3 font-normal bg-white"
+                className="mt-1.5 w-full rounded-2xl border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 p-3 font-normal bg-[#2c2e35]"
               />
             </label>
             <div className="flex justify-end gap-2">
@@ -574,7 +586,7 @@ export default function InventoryPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => setMode(null)}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm"
+                className="rounded-md border border-slate-600 px-4 py-2 text-sm text-gray-400"
               >
                 Cancel
               </button>
@@ -592,16 +604,16 @@ export default function InventoryPage() {
         <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">
           <form
             onSubmit={(e) => void submitTransfer(e)}
-            className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+            className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl bg-[#2c2e35] border border-[#56575E] p-6 shadow-xl"
           >
             <div>
-              <h3 className="text-lg font-semibold">Transfer stock</h3>
-              <p className="text-sm text-slate-500">
+              <h3 className="text-lg font-semibold text-slate-200">Transfer stock</h3>
+              <p className="text-sm text-slate-400">
                 Move available stock between active warehouses. You will confirm
                 the transfer details before recording.
               </p>
             </div>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-slate-300">
               Product
               <select
                 required
@@ -612,7 +624,7 @@ export default function InventoryPage() {
                     productId: e.target.value,
                   })
                 }
-                className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
               >
                 <option value="">Select product</option>
                 {products
@@ -625,7 +637,7 @@ export default function InventoryPage() {
               </select>
             </label>
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm font-medium">
+              <label className="block text-sm font-medium text-slate-300">
                 From warehouse
                 <select
                   required
@@ -636,7 +648,7 @@ export default function InventoryPage() {
                       sourceWarehouseId: e.target.value,
                     })
                   }
-                  className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                  className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
                 >
                   <option value="">Select source</option>
                   {warehouses
@@ -648,7 +660,7 @@ export default function InventoryPage() {
                     ))}
                 </select>
               </label>
-              <label className="block text-sm font-medium">
+              <label className="block text-sm font-medium text-slate-300">
                 To warehouse
                 <select
                   required
@@ -659,7 +671,7 @@ export default function InventoryPage() {
                       destinationWarehouseId: e.target.value,
                     })
                   }
-                  className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                  className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
                 >
                   <option value="">Select destination</option>
                   {warehouses
@@ -675,7 +687,7 @@ export default function InventoryPage() {
                 </select>
               </label>
             </div>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-slate-300">
               Quantity
               <input
                 required
@@ -686,10 +698,10 @@ export default function InventoryPage() {
                 onChange={(e) =>
                   setTransferForm({ ...transferForm, quantity: e.target.value })
                 }
-                className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
               />
             </label>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-slate-300">
               Reference (optional)
               <input
                 value={transferForm.reference}
@@ -699,10 +711,10 @@ export default function InventoryPage() {
                     reference: e.target.value,
                   })
                 }
-                className="mt-1.5 h-10 w-full rounded-md border border-slate-300 px-3 font-normal bg-white"
+                className="mt-1.5 h-10 w-full rounded-full border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 px-3 font-normal bg-[#2c2e35]"
               />
             </label>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-slate-300">
               Notes (optional)
               <textarea
                 rows={2}
@@ -710,10 +722,10 @@ export default function InventoryPage() {
                 onChange={(e) =>
                   setTransferForm({ ...transferForm, notes: e.target.value })
                 }
-                className="mt-1.5 w-full rounded-md border border-slate-300 p-3 font-normal bg-white"
+                className="mt-1.5 w-full rounded-2xl border border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 p-3 font-normal bg-[#2c2e35]"
               />
             </label>
-            <div className="rounded-md bg-[#fbf5f3] p-3 text-sm text-slate-700">
+            <div className="rounded-md bg-[#1F1F23] p-3 text-sm text-slate-400">
               <strong>Review:</strong>{" "}
               {products.find((p) => p.id === transferForm.productId)?.name ??
                 "Select a product"}{" "}
@@ -732,7 +744,7 @@ export default function InventoryPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => setTransferOpen(false)}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm"
+                className="rounded-md border border-slate-500 text-slate-400 px-4 py-2 text-sm"
               >
                 Cancel
               </button>
@@ -753,27 +765,27 @@ export default function InventoryPage() {
             if (e.target === e.currentTarget) setTransferRows(null);
           }}
         >
-          <div className="max-h-[85vh] w-full max-w-6xl overflow-hidden rounded-xl bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-300 p-5">
+          <div className="max-h-[85vh] w-full max-w-6xl overflow-hidden rounded-xl bg-[#2c2e35] border border-[#56575E] shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#56575E] p-5">
               <div>
-                <h3 className="text-lg font-semibold">Transfer history</h3>
-                <p className="text-sm text-slate-500">
+                <h3 className="text-lg font-semibold text-slate-200">Transfer history</h3>
+                <p className="text-sm text-slate-400">
                   Each row represents one completed transfer and its paired
                   ledger entries.
                 </p>
               </div>
               <button
                 onClick={() => setTransferRows(null)}
-                className="rounded border border-slate-300 px-3 py-1.5 text-sm"
+                className="rounded border border-slate-600 text-slate-500 px-3 py-1.5 text-sm"
               >
                 Close
               </button>
             </div>
             <div className="max-h-[65vh] overflow-auto">
               <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500">
+                <thead className="sticky top-0 bg-[#2c2e35] text-xs uppercase text-slate-300">
                   <tr>
-                    <th className="px-4 py-3">Transfer</th>
+                    {/* <th className="px-4 py-3">Transfer</th> */}
                     <th className="px-4 py-3">Product</th>
                     <th className="px-4 py-3">Route</th>
                     <th className="px-4 py-3">Quantity</th>
@@ -781,7 +793,7 @@ export default function InventoryPage() {
                     <th className="px-4 py-3">Date</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-[#56575E]">
                   {transferRows.length === 0 ? (
                     <tr>
                       <td
@@ -793,13 +805,13 @@ export default function InventoryPage() {
                     </tr>
                   ) : (
                     transferRows.map((item) => (
-                      <tr key={item.transferGroupId}>
-                        <td className="px-4 py-3 font-mono text-xs">
+                      <tr key={item.transferGroupId} className="text-slate-300">
+                        {/* <td className="px-4 py-3 font-mono text-xs">
                           {item.transferGroupId}
-                        </td>
+                        </td> */}
                         <td className="px-4 py-3">
                           {item.product.name}
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-slate-400">
                             {item.product.sku}
                           </p>
                         </td>
@@ -823,11 +835,11 @@ export default function InventoryPage() {
                 </tbody>
               </table>
             </div>
-            <div className="flex justify-end gap-2 border-t border-slate-300 p-3">
+            <div className="flex justify-end gap-2 border-t border-[#56575E] p-3">
               <button
                 disabled={transferPage <= 1}
                 onClick={() => void showTransfers(transferPage - 1)}
-                className="rounded border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-40"
+                className="rounded border border-slate-500 text-gray-500 px-3 py-1.5 text-xs disabled:opacity-40"
               >
                 Previous
               </button>
@@ -837,7 +849,7 @@ export default function InventoryPage() {
               <button
                 disabled={transferPage >= transferPages}
                 onClick={() => void showTransfers(transferPage + 1)}
-                className="rounded border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-40"
+                className="rounded border border-slate-500 text-gray-500 px-3 py-1.5 text-xs disabled:opacity-40"
               >
                 Next
               </button>
@@ -852,25 +864,25 @@ export default function InventoryPage() {
             if (e.target === e.currentTarget) setLedger(null);
           }}
         >
-          <div className="max-h-[85vh] w-full max-w-5xl overflow-hidden rounded-xl bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-300 p-5">
+          <div className="max-h-[85vh] w-full max-w-5xl overflow-hidden rounded-xl bg-[#2c2e35] border border-[#56575E] shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#56575E] p-5">
               <div>
-                <h3 className="text-lg font-semibold">Stock ledger</h3>
-                <p className="text-sm text-slate-500">
+                <h3 className="text-lg font-semibold text-slate-200">Stock ledger</h3>
+                <p className="text-sm text-slate-400">
                   Most recent 50 recorded movements.
                 </p>
               </div>
               <button
                 onClick={() => setLedger(null)}
-                className="rounded border border-slate-300 px-3 py-1.5 text-sm"
+                className="rounded border border-gray-600 text-gray-400 px-3 py-1.5 text-sm"
               >
                 Close
               </button>
             </div>
             <div className="max-h-[68vh] overflow-auto no-scrollbar">
               <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500">
-                  <tr>
+                <thead className="sticky top-0 bg-[#2c2e35] border-b border-[#56575E] text-xs uppercase text-slate-500">
+                  <tr className="text-gray-300">
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Product</th>
                     <th className="px-4 py-3">Warehouse</th>
@@ -880,7 +892,7 @@ export default function InventoryPage() {
                     <th className="px-4 py-3">User</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-[#56575E]">
                   {ledger.length === 0 ? (
                     <tr>
                       <td
@@ -892,13 +904,13 @@ export default function InventoryPage() {
                     </tr>
                   ) : (
                     ledger.map((item) => (
-                      <tr key={item.id}>
+                      <tr key={item.id} className="text-slate-300">
                         <td className="whitespace-nowrap px-4 py-3">
                           {new Date(item.createdAt).toLocaleString()}
                         </td>
                         <td className="px-4 py-3">
                           {item.product.name}
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-slate-400">
                             {item.product.sku}
                           </p>
                         </td>

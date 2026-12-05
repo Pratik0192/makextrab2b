@@ -724,7 +724,7 @@ export default function ProductsPage() {
         <button
           type="button"
           onClick={startAdd}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#9D174D] px-4 text-sm font-medium text-white hover:bg-[#6b3b3d]"
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#9D174D] px-4 text-sm font-medium text-white hover:bg-[#6b3b3d]"
         >
           <Plus size={16} />
           Add product
