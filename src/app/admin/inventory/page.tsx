@@ -334,7 +334,7 @@ export default function InventoryPage() {
           </label>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-center text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
                 <th className="px-4 py-3">Product</th>
@@ -345,10 +345,10 @@ export default function InventoryPage() {
                 <th className="px-4 py-3">Available</th>
                 <th className="px-4 py-3">Reorder at</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3"></th>
+                <th className="px-4 py-3">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-300">
+            <tbody className="divide-y divide-slate-300 text-center">
               {loading ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center">
@@ -391,9 +391,11 @@ export default function InventoryPage() {
                     <td className="px-4 py-3">
                       <button
                         onClick={() => void showLedger(b)}
-                        className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                        title="Stock Ledger history"
+                        aria-label="Stock Ledger history"
+                        className="text-slate-500 hover:text-[#9D174D] transition"
                       >
-                        History
+                        <History size={16} />
                       </button>
                     </td>
                   </tr>
@@ -865,7 +867,7 @@ export default function InventoryPage() {
                 Close
               </button>
             </div>
-            <div className="max-h-[68vh] overflow-auto">
+            <div className="max-h-[68vh] overflow-auto no-scrollbar">
               <table className="w-full text-left text-sm">
                 <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>

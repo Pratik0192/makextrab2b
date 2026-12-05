@@ -98,3 +98,15 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Hide scrollbar but preserve scrolling */
+@layer utilities {
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

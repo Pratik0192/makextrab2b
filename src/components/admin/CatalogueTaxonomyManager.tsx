@@ -153,14 +153,31 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
   };
   return (
     <section className="mx-auto max-w-7xl space-y-5">
-      <ConfirmDialog open={Boolean(deleteTarget)} onOpenChange={open => { if (!open) setDeleteTarget(null); }} title={`Delete ${singular.toLowerCase()}?`} description={deleteTarget ? `Delete “${deleteTarget.name}”? This action may affect catalogue visibility.` : "This action cannot be undone."} confirmText={`Delete ${singular.toLowerCase()}`} variant="destructive" onConfirm={async () => { if (deleteTarget) await remove(deleteTarget); setDeleteTarget(null); }} />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title={`Delete ${singular.toLowerCase()}?`}
+        description={
+          deleteTarget
+            ? `Delete “${deleteTarget.name}”? This action may affect catalogue visibility.`
+            : "This action cannot be undone."
+        }
+        confirmText={`Delete ${singular.toLowerCase()}`}
+        variant="destructive"
+        onConfirm={async () => {
+          if (deleteTarget) await remove(deleteTarget);
+          setDeleteTarget(null);
+        }}
+      />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs uppercase tracking-[.18em] text-[#9a7547]">
+          <p className="text-xs uppercase tracking-[.18em] text-[#b21b57]">
             Catalogue
           </p>
-          <h2 className="mt-1 font-serif text-3xl text-slate-800">{kind}</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <h2 className="mt-1 font-serif text-3xl text-[#b21b57]">{singular}</h2>
+          <p className="mt-1 text-sm text-slate-400">
             Manage storefront grouping and visibility.
           </p>
         </div>
@@ -171,33 +188,33 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
           <Plus size={16} /> Add {singular}
         </button>
       </div>
-      <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-100 p-4">
-          <label className="flex max-w-sm items-center gap-2 rounded-md border border-slate-200 px-3">
-            <Search size={16} className="text-slate-400" />
-            <input
-              value={search}
-              onChange={(event) => {
-                setPage(1);
-                setSearch(event.target.value);
-              }}
-              placeholder={`Search ${kind}`}
-              className="h-10 w-full text-sm outline-none bg-white"
-            />
-          </label>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-5 py-3">Name</th>
-                <th className="px-5 py-3">Products</th>
-                <th className="px-5 py-3">Order</th>
-                <th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3 text-right">Actions</th>
+      <div className="">
+        <label className="flex max-w-sm items-center gap-2 rounded-full bg-[#2c2e35] border border-[#3e3f47] px-3 hover:border hover:border-[#398a88]">
+          <Search size={16} className="text-[#919297]" />
+          <input
+            value={search}
+            onChange={(event) => {
+              setPage(1);
+              setSearch(event.target.value);
+            }}
+            placeholder={`Search ${kind}`}
+            className="h-10 w-full text-sm text-white outline-none bg-[#2c2e35]"
+          />
+        </label>
+      </div>
+      <div className="rounded-xl border border-[#3e3f47] bg-[#2c2e35] shadow-sm">
+        <div className="overflow-x-auto pt-3">
+          <table className="w-full text-center text-sm p-2">
+            <thead className="bg-[#2c2e35] border-b border-[#3e3f47] text-xs uppercase text-slate-400">
+              <tr className="text-gray-200">
+                <th className="px-5 py-3 w-[20%]">Name</th>
+                <th className="px-5 py-3 w-[20%]">Products</th>
+                <th className="px-5 py-3 w-[20%]">Order</th>
+                <th className="px-5 py-3 w-[20%]">Status</th>
+                <th className="px-5 py-3 w-[20%]">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-[#3e3f47]">
               {loading ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center text-slate-500">
@@ -212,9 +229,9 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                 </tr>
               ) : (
                 rows.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-slate-50/70">
+                  <tr key={entry.id} className="hover:bg-[#2c2e35]/70 text-slate-300">
                     <td className="px-5 py-3">
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-col justify-center items-center gap-3">
                         {entry.imageUrl ? (
                           <img
                             src={entry.imageUrl}
@@ -227,10 +244,10 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                           </span>
                         )}
                         <div>
-                          <p className="font-medium text-slate-800">
+                          <p className="font-medium text-slate-300">
                             {entry.name}
                           </p>
-                          <p className="max-w-md truncate text-xs text-slate-500">
+                          <p className="max-w-md truncate text-xs text-slate-400">
                             {entry.description || "No description"}
                           </p>
                         </div>
@@ -240,24 +257,24 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                     <td className="px-5 py-3">{entry.displayOrder}</td>
                     <td className="px-5 py-3">
                       <span
-                        className={`rounded-full px-2.5 py-1 text-xs ${entry.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
+                        className={`rounded-full px-2.5 py-1 text-xs ${entry.isActive ? "text-emerald-50 bg-emerald-700" : "text-slate-100 bg-slate-500"}`}
                       >
                         {entry.isActive ? "Active" : "Inactive"}
                       </span>
                     </td>
                     <td className="px-5 py-3">
-                      <div className="flex justify-end gap-1">
+                      <div className="flex justify-center gap-1">
                         <button
                           aria-label={`Edit ${entry.name}`}
                           onClick={() => start(entry)}
-                          className="rounded p-2 text-slate-500 hover:bg-slate-100"
+                          className="rounded p-2 text-slate-600 hover:bg-slate-600 hover:text-slate-100"
                         >
                           <Pencil size={16} />
                         </button>
                         <button
                           aria-label={`Delete ${entry.name}`}
-                        onClick={() => setDeleteTarget(entry)}
-                          className="rounded p-2 text-rose-600 hover:bg-rose-50"
+                          onClick={() => setDeleteTarget(entry)}
+                          className="rounded p-2 text-rose-600 hover:bg-rose-600 hover:text-rose-100"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -269,7 +286,7 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
             </tbody>
           </table>
         </div>
-        <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+        <div className="flex items-center justify-between border-t border-[#3e3f47] px-5 py-3 text-xs text-slate-500">
           <span>
             Page {page} of {totalPages}
           </span>
@@ -277,14 +294,14 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
             <button
               disabled={page <= 1}
               onClick={() => setPage(page - 1)}
-              className="rounded border px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded border border-[#3e3f47] px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               Previous
             </button>
             <button
               disabled={page >= totalPages}
               onClick={() => setPage(page + 1)}
-              className="rounded border px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded border border-[#3e3f47] px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               Next
             </button>

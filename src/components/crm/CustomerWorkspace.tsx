@@ -84,8 +84,8 @@ export default function CustomerWorkspace() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold">Customers</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <h2 className="text-xl text-white font-semibold">Customers</h2>
+          <p className="mt-1 text-sm text-slate-400">
             Lead-originated and manually created customer records.
           </p>
         </div>

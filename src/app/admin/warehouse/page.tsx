@@ -107,51 +107,70 @@ export default function WarehousePage() {
   );
   return (
     <section className="mx-auto max-w-7xl space-y-5">
-      <ConfirmDialog open={Boolean(deleteTarget)} onOpenChange={open => { if (!open) setDeleteTarget(null); }} title="Delete warehouse?" description={deleteTarget ? `Delete ${deleteTarget.name}? Warehouses with stock history cannot be deleted.` : "This action cannot be undone."} confirmText="Delete warehouse" variant="destructive" onConfirm={async () => { if (deleteTarget) await remove(deleteTarget); setDeleteTarget(null); }} />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Delete warehouse?"
+        description={
+          deleteTarget
+            ? `Delete ${deleteTarget.name}? Warehouses with stock history cannot be deleted.`
+            : "This action cannot be undone."
+        }
+        confirmText="Delete warehouse"
+        variant="destructive"
+        onConfirm={async () => {
+          if (deleteTarget) await remove(deleteTarget);
+          setDeleteTarget(null);
+        }}
+      />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs uppercase tracking-[.18em] text-[#9a7547]">
+          <p className="text-xs uppercase tracking-[.18em] text-[#b21b57]">
             Catalogue &amp; inventory
           </p>
-          <h2 className="mt-1 font-serif text-3xl text-slate-800">Warehouses</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <h2 className="mt-1 font-serif text-3xl text-[#b21b57]">
+            Warehouses
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">
             Manage stock locations and their contact details.
           </p>
         </div>
         <button
           onClick={() => start()}
-          className="inline-flex items-center gap-2 rounded-md bg-[#9D174D] px-4 py-2.5 text-sm font-medium text-white"
+          className="inline-flex items-center gap-2 rounded-full bg-[#9D174D] px-4 py-2.5 text-sm font-medium text-white"
         >
           <Plus size={16} /> Add warehouse
         </button>
       </div>
-      <div className="rounded-lg border border-slate-300 bg-white">
-        <div className="border-b border-slate-300 p-4">
-          <label className="flex max-w-sm items-center gap-2 rounded-md border border-slate-300 px-3">
-            <Search size={16} className="text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search warehouses"
-              className="h-10 w-full text-sm outline-none bg-white"
-            />
-          </label>
-        </div>
+      <div className="">
+        <label className="flex max-w-sm items-center gap-2 rounded-full bg-[#2c2e35] border border-[#3e3f47] px-3 hover:border hover:border-[#398a88]">
+          <Search size={16} className="text-[#919297]" />
+          <input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search warehouses"
+            className="h-10 w-full text-sm text-white outline-none bg-[#2c2e35]"
+          />
+        </label>
+      </div>
+      <div className="rounded-xl border border-[#3e3f47] bg-[#2c2e35] shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
+          <table className="w-full text-center text-sm">
+            <thead className="bg-[#2c2e35] border-b border-[#3e3f47] text-xs uppercase text-slate-400">
+              <tr className="text-gray-200">
                 <th className="px-5 py-3">Warehouse</th>
                 <th className="px-5 py-3">Location</th>
                 <th className="px-5 py-3">Stock records</th>
                 <th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3 text-right">Actions</th>
+                <th className="px-5 py-3">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-300">
+            <tbody className="divide-y divide-[#3e3f47]">
               {loading ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center">
@@ -160,7 +179,7 @@ export default function WarehousePage() {
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-500">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     No warehouses found.
                   </td>
                 </tr>
@@ -168,30 +187,30 @@ export default function WarehousePage() {
                 rows.map((item) => (
                   <tr key={item.id} className="">
                     <td className="px-5 py-3">
-                      <div className="flex items-center gap-3">
-                        <span className="grid h-10 w-10 place-items-center rounded bg-slate-100 text-slate-500">
+                      <div className="flex justify-center items-center gap-3">
+                        <span className="grid h-10 w-10 place-items-center rounded bg-[#1F1F23] text-pink-700">
                           <Building2 size={18} />
                         </span>
                         <div>
-                          <p className="font-medium">{item.name}</p>
-                          <p className="text-xs text-slate-500">{item.code}</p>
+                          <p className="font-medium text-slate-300">{item.name}</p>
+                          <p className="text-xs text-slate-400">{item.code}</p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-5 py-3 text-slate-600">
+                    <td className="px-5 py-3 text-slate-400">
                       {[item.city, item.state].filter(Boolean).join(", ") ||
                         "—"}
                     </td>
-                    <td className="px-5 py-3">{item.stockRecordCount ?? 0}</td>
+                    <td className="px-5 py-3 text-slate-400">{item.stockRecordCount ?? 0}</td>
                     <td className="px-5 py-3">
                       <span
-                        className={`rounded-full px-2.5 py-1 text-xs ${item.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
+                        className={`rounded-full px-2.5 py-1 text-xs ${item.isActive ? "bg-[#1F1F23] text-emerald-400" : "bg-[#1F1F23] text-slate-400"}`}
                       >
                         {item.isActive ? "Active" : "Inactive"}
                       </span>
                     </td>
                     <td className="px-5 py-3">
-                      <div className="flex justify-end gap-1">
+                      <div className="flex justify-center gap-1">
                         <button
                           aria-label={`Edit ${item.name}`}
                           onClick={() => start(item)}
@@ -214,7 +233,7 @@ export default function WarehousePage() {
             </tbody>
           </table>
         </div>
-        <div className="flex items-center justify-between border-t border-slate-300 px-5 py-3 text-xs text-slate-500">
+        <div className="flex items-center justify-between border-t border-[#3e3f47] px-5 py-3 text-xs text-slate-500">
           <span>
             Page {page} of {totalPages}
           </span>
@@ -222,14 +241,14 @@ export default function WarehousePage() {
             <button
               disabled={page <= 1}
               onClick={() => setPage(page - 1)}
-              className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-40"
+              className="rounded border border-[#3e3f47] px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               Previous
             </button>
             <button
               disabled={page >= totalPages}
               onClick={() => setPage(page + 1)}
-              className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-40"
+              className="rounded border border-[#3e3f47] px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               Next
             </button>
