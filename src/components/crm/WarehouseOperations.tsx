@@ -231,18 +231,18 @@ export default function WarehouseOperations() {
         )}
         {loading && (
           <div
-            className="space-y-2 rounded-lg border bg-white p-5"
+            className="space-y-2 rounded-lg border bg-[#1F1F23] p-5"
             aria-label="Loading warehouse data"
           >
-            <div className="h-4 w-1/3 animate-pulse rounded bg-slate-100" />
-            <div className="h-10 animate-pulse rounded bg-slate-100" />
-            <div className="h-10 animate-pulse rounded bg-slate-100" />
+            <div className="h-4 w-1/3 animate-pulse rounded bg-[#2c2e35]" />
+            <div className="h-10 animate-pulse rounded bg-[#2c2e35]" />
+            <div className="h-10 animate-pulse rounded bg-[#2c2e35]" />
           </div>
         )}
         {tab === "orders" && (
-          <div className="overflow-x-auto rounded-lg border bg-white">
+          <div className="overflow-x-auto rounded-lg border bg-[#2c2e35] border-[#3e3f47]">
             <table className="w-full min-w-[950px] text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+              <thead className="bg-[#2c2e35] text-xs uppercase text-slate-200">
                 <tr>
                   {[
                     "Order",
@@ -284,7 +284,7 @@ export default function WarehouseOperations() {
                     ?.filter((d: Row) => d.status === "CONFIRMED")
                     .at(-1);
                   return (
-                    <tr key={row.id} className="border-t">
+                    <tr key={row.id} className="border-t border-[#3e3f47] text-gray-400">
                       <td className="p-3 font-medium">{row.orderNumber}</td>
                       <td className="p-3">{row.customer.businessName}</td>
                       <td className="p-3">
@@ -295,7 +295,7 @@ export default function WarehouseOperations() {
                       <td className="p-3">{sent}</td>
                       <td className="p-3">{Math.max(0, total - sent)}</td>
                       <td className="p-3">
-                        <span className="rounded-full bg-slate-100 px-2 py-1 text-xs">
+                        <span className="rounded-full bg-gray-700 px-2 py-1 text-xs">
                           {sent === 0
                             ? "Awaiting"
                             : sent >= total
@@ -312,7 +312,7 @@ export default function WarehouseOperations() {
                       </td>
                       <td className="p-3">
                         <Link
-                          className="font-medium text-[#9D174D] underline"
+                          className="font-medium text-pink-600 underline"
                           href={`${base}/warehouse/orders/${row.id}`}
                         >
                           {sent >= total ? "View history" : "View / Dispatch"}
@@ -341,18 +341,18 @@ export default function WarehouseOperations() {
                   <Link
                     key={d.id}
                     href={`${base}/warehouse/orders/${row.id}`}
-                    className="flex flex-wrap justify-between gap-3 rounded-lg border bg-white p-4 hover:border-[#9D174D]"
+                    className="flex flex-wrap justify-between gap-3 rounded-lg border border-[#3e3f47] bg-[#2c2e35] p-4 hover:border-[#56575E]"
                   >
                     <div>
-                      <p className="font-semibold">
+                      <p className="font-semibold text-gray-300">
                         {d.reference} · {row.orderNumber}
                       </p>
-                      <p className="text-sm text-slate-500">
+                      <p className="text-sm text-slate-400">
                         {row.customer.businessName} ·{" "}
                         {d.warehouse?.name ?? "Warehouse"}
                       </p>
                     </div>
-                    <div className="text-sm text-slate-600">
+                    <div className="text-sm text-slate-500">
                       {d.items.reduce((n: number, x: Row) => n + x.quantity, 0)}{" "}
                       units · {fmt(d.dispatchedAt)}
                     </div>
@@ -369,9 +369,9 @@ export default function WarehouseOperations() {
           </div>
         )}
         {tab === "products" && (
-          <div className="overflow-x-auto rounded-lg border bg-white">
+          <div className="overflow-x-auto rounded-lg border border-[#56575E] bg-[#2c2e35]">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs">
+              <thead className="bg-[#2c2e35] text-slate-200 text-xs">
                 <tr>
                   {[
                     "Product",
@@ -391,7 +391,7 @@ export default function WarehouseOperations() {
               <tbody>
                 {productSummary.map((item: Row, index: number) => (
                   <tr
-                    className="border-t"
+                    className="border-t border-[#56575E] text-gray-400"
                     key={`${item.productKey}-${item.warehouseId}-${index}`}
                   >
                     <td className="p-3">{item.productName}</td>
@@ -416,17 +416,17 @@ export default function WarehouseOperations() {
         )}
         <div className="flex items-center justify-end gap-3 text-sm">
           <button
-            className="rounded border px-3 py-2 disabled:opacity-40"
+            className="rounded border border-gray-600 px-3 py-2 disabled:opacity-40"
             disabled={page <= 1}
             onClick={() => setPage(page - 1)}
           >
             Previous
           </button>
-          <span>
+          <span className="text-pink-600">
             Page {page} of {totalPages}
           </span>
           <button
-            className="rounded border px-3 py-2 disabled:opacity-40"
+            className="rounded border border-gray-600 px-3 py-2 disabled:opacity-40"
             disabled={page >= totalPages}
             onClick={() => setPage(page + 1)}
           >
@@ -496,15 +496,15 @@ export default function WarehouseOperations() {
     <main className="mx-auto max-w-5xl space-y-5">
       <header>
         <Link
-          className="text-sm text-[#9D174D] underline"
+          className="text-sm text-pink-600 underline"
           href={`${base}/warehouse/orders`}
         >
           ← Warehouse dashboard
         </Link>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold">{order.orderNumber}</h1>
-            <p className="text-sm text-slate-500">
+            <h1 className="text-2xl text-slate-200 font-semibold">{order.orderNumber}</h1>
+            <p className="text-sm text-slate-400">
               {order.customer.businessName} ·{" "}
               {warehouse?.name ?? "Reservation warehouse unavailable"}{" "}
               {warehouse?.code ? `(${warehouse.code})` : ""}
@@ -512,7 +512,7 @@ export default function WarehouseOperations() {
           </div>
           <Link
             href={`${base}/orders/${order.id}`}
-            className="text-sm underline"
+            className="text-sm underline text-slate-400"
           >
             Sales order details
           </Link>
@@ -521,20 +521,20 @@ export default function WarehouseOperations() {
       {error && (
         <p
           role="alert"
-          className="rounded bg-rose-50 p-3 text-sm text-rose-700"
+          className="rounded bg-[#2c2e35] p-3 text-sm text-pink-600"
         >
           {error}
         </p>
       )}
-      <section className="rounded-lg border bg-white p-5">
-        <h2 className="font-semibold">Dispatch quantities</h2>
-        <p className="mt-1 text-sm text-slate-500">
+      <section className="rounded-lg border border-[#56575E] bg-[#2c2e35] p-5">
+        <h2 className="font-semibold text-slate-300">Dispatch quantities</h2>
+        <p className="mt-1 text-sm text-slate-400">
           Partial dispatches are supported. Only successfully dispatched
           quantities reduce physical stock.
         </p>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[650px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs">
+            <thead className="bg-[#1F1F23] text-xs">
               <tr>
                 {[
                   "Product",
@@ -545,7 +545,7 @@ export default function WarehouseOperations() {
                   "Reserved",
                   "Dispatch now",
                 ].map((x) => (
-                  <th key={x} className="p-3">
+                  <th key={x} className="p-3 text-slate-300">
                     {x}
                   </th>
                 ))}
@@ -554,7 +554,7 @@ export default function WarehouseOperations() {
             <tbody>
               {remainingRows.map(
                 ({ item, dispatched, remaining, reserved }: any) => (
-                  <tr key={item.id} className="border-t">
+                  <tr key={item.id} className="border-t border-[#3e3f47] text-slate-300">
                     <td className="p-3">{item.productNameSnapshot}</td>
                     <td className="p-3">{item.skuSnapshot}</td>
                     <td className="p-3">{item.quantity}</td>
@@ -575,7 +575,7 @@ export default function WarehouseOperations() {
                             [item.id]: Number(e.target.value),
                           })
                         }
-                        className="w-24 rounded border bg-white p-2"
+                        className="w-24 rounded border bg-[#2c2e35] border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 p-2"
                       />
                     </td>
                   </tr>
@@ -589,13 +589,13 @@ export default function WarehouseOperations() {
             value={courier}
             onChange={(e) => setCourier(e.target.value)}
             placeholder="Transport / courier (optional)"
-            className="rounded border bg-white p-2 text-sm"
+            className="rounded border bg-[#2c2e35] border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 p-2"
           />
           <input
             value={tracking}
             onChange={(e) => setTracking(e.target.value)}
             placeholder="Tracking reference (optional)"
-            className="rounded border bg-white p-2 text-sm"
+            className="rounded border bg-[#2c2e35] border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0 p-2"
           />
         </div>
         <button
@@ -613,14 +613,14 @@ export default function WarehouseOperations() {
           </p>
         )}
       </section>
-      <section className="rounded-lg border bg-white p-5">
-        <h2 className="font-semibold">Dispatch history</h2>
+      <section className="rounded-lg border border-[#56575E] bg-[#2c2e35] p-5">
+        <h2 className="font-semibold text-slate-300">Dispatch history</h2>
         {completed.length ? (
           completed.map((dispatch: Row) => (
-            <div key={dispatch.id} className="mt-3 border-t pt-3">
+            <div key={dispatch.id} className="mt-3 border-t border-[#56575E] pt-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="font-medium">
+                  <p className="font-medium text-slate-400">
                     {dispatch.reference} ·{" "}
                     {dispatch.warehouse?.name ?? "Warehouse"}
                   </p>
@@ -648,7 +648,7 @@ export default function WarehouseOperations() {
                 {dispatch.items.map((line: Row) => (
                   <li
                     key={line.id}
-                    className="rounded bg-slate-50 px-2 py-1 text-xs"
+                    className="rounded bg-[#1F1F23] text-gray-200 px-2 py-1 text-xs"
                   >
                     {line.packageItem?.salesOrderItem?.productNameSnapshot ??
                       "Product"}{" "}
