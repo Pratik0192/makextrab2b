@@ -1,0 +1,6 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getPrivateHrmsDocumentUrl } from "@/lib/cloudinary";
+import { canAccessEmployee, isHrmsAuthFailure, requireHrmsSelfService } from "@/lib/hrms/permissions";
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) { const auth = await requireHrmsSelfService(request); if (isHrmsAuthFailure(auth)) return auth; const { id } = await params; const document = await prisma.employeeDocument.findUnique({ where: { id }, select: { id: true, providerFileId: true, fileName: true, employee: { select: { userId: true, status: true, archivedAt: true } } } }); if (!document || !canAccessEmployee(auth, document.employee) || (auth.role !== "SUPER_ADMIN" && (document.employee.status !== "ACTIVE" || document.employee.archivedAt))) return NextResponse.json({ error: "Document not found." }, { status: 404 }); const extension = document.fileName.split(".").pop()?.toLowerCase() || "bin"; try { const url = await getPrivateHrmsDocumentUrl(document.providerFileId, extension); return NextResponse.redirect(url); } catch { return NextResponse.json({ error: "Document is temporarily unavailable." }, { status: 502 }); } }

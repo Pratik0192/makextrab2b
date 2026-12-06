@@ -124,6 +124,43 @@ export async function deleteLeadDocumentAsset(providerFileId: string): Promise<v
   if (result.result !== "ok" && result.result !== "not found") throw new Error("Document cleanup was not confirmed.");
 }
 
+const HRMS_DOCUMENT_FOLDER = "nextra/hrms-documents";
+export async function uploadHrmsDocument(file: File): Promise<{ providerFileId: string; bytes: number; mimeType: string }> {
+  const ext = file.name.split(".").pop()?.toLowerCase();
+  const allowed: Record<string, { mime: string; signature: number[] }> = {
+    pdf: { mime: "application/pdf", signature: [0x25, 0x50, 0x44, 0x46, 0x2d] },
+    jpg: { mime: "image/jpeg", signature: [0xff, 0xd8, 0xff] },
+    jpeg: { mime: "image/jpeg", signature: [0xff, 0xd8, 0xff] },
+    png: { mime: "image/png", signature: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+  };
+  const spec = ext ? allowed[ext] : undefined;
+  if (!spec || file.type !== spec.mime || file.size < 8 || file.size > 5 * 1024 * 1024) throw new Error("Use a PDF, JPG or PNG employee document up to 5 MB.");
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!spec.signature.every((byte, index) => bytes[index] === byte)) throw new Error("The file content does not match its type.");
+  if (ext === "pdf" && !bytes.subarray(Math.max(0, bytes.length - 2048)).includes(Buffer.from("%%EOF"))) throw new Error("The PDF document is incomplete or invalid.");
+  if (["jpg", "jpeg"].includes(ext!) && !(bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9)) throw new Error("The JPEG document is incomplete or invalid.");
+  configureCloudinary();
+  const providerFileId = `${HRMS_DOCUMENT_FOLDER}/${crypto.randomUUID()}`;
+  await new Promise<void>((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream({ public_id: providerFileId, resource_type: "raw", type: "authenticated", overwrite: false }, (error, result) => error || !result ? reject(error ?? new Error("Upload failed.")) : resolve());
+    Readable.from(bytes).pipe(stream);
+  });
+  return { providerFileId, bytes: bytes.length, mimeType: spec.mime };
+}
+
+export async function getPrivateHrmsDocumentUrl(providerFileId: string, extension: string): Promise<string> {
+  if (!providerFileId.startsWith(`${HRMS_DOCUMENT_FOLDER}/`) || providerFileId.includes("..")) throw new Error("Invalid HRMS document identifier.");
+  configureCloudinary();
+  return cloudinary.utils.private_download_url(providerFileId, extension, { resource_type: "raw", type: "authenticated", expires_at: Math.floor(Date.now() / 1000) + 60, attachment: true });
+}
+
+export async function deleteHrmsDocumentAsset(providerFileId: string): Promise<void> {
+  if (!providerFileId.startsWith(`${HRMS_DOCUMENT_FOLDER}/`) || providerFileId.includes("..")) throw new Error("Invalid HRMS document identifier.");
+  configureCloudinary();
+  const result = await cloudinary.uploader.destroy(providerFileId, { resource_type: "raw", type: "authenticated", invalidate: true });
+  if (result.result !== "ok" && result.result !== "not found") throw new Error("Document cleanup was not confirmed.");
+}
+
 const INVOICE_DOCUMENT_FOLDER = "nextra/invoices";
 export async function uploadPrivateInvoicePdf(bytes: Buffer, invoiceId: string): Promise<string> {
   if (!/^[a-zA-Z0-9_-]{1,100}$/.test(invoiceId) || bytes.length < 100 || bytes.subarray(0, 5).toString() !== "%PDF-") throw new Error("Invalid invoice PDF.");

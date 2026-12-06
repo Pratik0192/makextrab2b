@@ -86,7 +86,7 @@ export function verifyAuthToken(token: string): AuthTokenClaims | null {
 
 export async function getUserForAuthToken(token: string): Promise<AuthenticatedUser | null> {
   const claims = verifyAuthToken(token);
-  if (!claims || !["SUPER_ADMIN", "SALES_EXECUTIVE"].includes(claims.role)) return null;
+  if (!claims || !["SUPER_ADMIN", "SALES_MANAGER", "SALES_EXECUTIVE", "ACCOUNTS", "INVENTORY", "PURCHASE", "HR_MANAGER", "POS_CASHIER", "EMPLOYEE"].includes(claims.role)) return null;
 
   const user = await prisma.user.findUnique({
     where: { id: claims.sub },

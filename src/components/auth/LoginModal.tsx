@@ -41,7 +41,7 @@ export default function LoginModal({ className }: { className?: string }) {
       const result = await api.post<LoginResponse>("/api/auth/login", credentials);
       setOpen(false);
       setPassword("");
-      router.replace(result.data.user.role === "SALES_EXECUTIVE" ? "/sales" : "/admin");
+      router.replace(result.data.user.role === "SUPER_ADMIN" ? "/admin" : result.data.user.role === "SALES_EXECUTIVE" ? "/sales" : "/employee/hrms");
       router.refresh();
     } catch (error: unknown) {
       if (axios.isAxiosError<AuthApiError>(error)) {

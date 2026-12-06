@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json<AuthApiError>({ error: "Invalid email or password." }, { status: 401 });
     }
 
-    if (user.role !== "SUPER_ADMIN" && user.role !== "SALES_EXECUTIVE") {
+    if (user.role === "CUSTOMER") {
       return NextResponse.json<AuthApiError>(
         { error: "This account does not have admin workspace access." },
         { status: 403 },

@@ -37,6 +37,18 @@ export async function middleware(request: NextRequest) {
   const isAdminRequest = pathname.startsWith("/admin") || pathname.startsWith("/api/admin/") || pathname.startsWith("/api/invoices") || pathname.startsWith("/api/credit-notes");
   const isSalesPage = pathname === "/sales" || pathname.startsWith("/sales/");
   const isClientRequest = pathname.startsWith("/client");
+  const isEmployeeHrms = pathname === "/employee/hrms" || pathname.startsWith("/employee/hrms/");
+
+  if (isEmployeeHrms) {
+    const token = request.cookies.get(ADMIN_COOKIE)?.value;
+    if (!token) return denyAdminRequest(request);
+    try {
+      const { payload } = await jwtVerify(token, getJwtSecretKey(), { issuer: "nextra-wholesale", audience: "nextra-admin" });
+      if (typeof payload.sub !== "string") return denyAdminRequest(request);
+      if (!["SUPER_ADMIN", "SALES_MANAGER", "SALES_EXECUTIVE", "ACCOUNTS", "INVENTORY", "PURCHASE", "HR_MANAGER", "POS_CASHIER", "EMPLOYEE"].includes(String(payload.role))) return denyAdminRequest(request, 403);
+      return NextResponse.next();
+    } catch { return denyAdminRequest(request); }
+  }
 
   if (isAdminRequest) {
     const token = request.cookies.get(ADMIN_COOKIE)?.value;
@@ -94,5 +106,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*", "/api/admin/:path*", "/api/invoices/:path*", "/api/credit-notes/:path*", "/sales", "/sales/:path*", "/client", "/client/:path*"],
+  matcher: ["/admin", "/admin/:path*", "/api/admin/:path*", "/api/invoices/:path*", "/api/credit-notes/:path*", "/sales", "/sales/:path*", "/client", "/client/:path*", "/employee/hrms", "/employee/hrms/:path*"],
 };
