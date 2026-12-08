@@ -154,11 +154,50 @@ export async function getPrivateHrmsDocumentUrl(providerFileId: string, extensio
   return cloudinary.utils.private_download_url(providerFileId, extension, { resource_type: "raw", type: "authenticated", expires_at: Math.floor(Date.now() / 1000) + 60, attachment: true });
 }
 
+export async function downloadPrivateHrmsDocument(providerFileId: string, extension: string): Promise<Buffer> {
+  const url = await getPrivateHrmsDocumentUrl(providerFileId, extension);
+  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error("Private HRMS document is unavailable.");
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > 5 * 1024 * 1024) throw new Error("Private HRMS document exceeds its size limit.");
+  return bytes;
+}
+
 export async function deleteHrmsDocumentAsset(providerFileId: string): Promise<void> {
   if (!providerFileId.startsWith(`${HRMS_DOCUMENT_FOLDER}/`) || providerFileId.includes("..")) throw new Error("Invalid HRMS document identifier.");
   configureCloudinary();
   const result = await cloudinary.uploader.destroy(providerFileId, { resource_type: "raw", type: "authenticated", invalidate: true });
   if (result.result !== "ok" && result.result !== "not found") throw new Error("Document cleanup was not confirmed.");
+}
+
+const HRMS_BIOMETRIC_FOLDER = "nextra/hrms-face-captures";
+export async function uploadEncryptedHrmsBiometricAsset(bytes: Buffer): Promise<string> {
+  if (bytes.length < 32 || bytes.length > 3 * 1024 * 1024) throw new Error("Invalid encrypted face capture.");
+  configureCloudinary();
+  const providerFileId = `${HRMS_BIOMETRIC_FOLDER}/${crypto.randomUUID()}`;
+  await new Promise<void>((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream({ public_id: providerFileId, resource_type: "raw", type: "authenticated", overwrite: false }, (error, result) => error || !result ? reject(error ?? new Error("Biometric upload failed.")) : resolve());
+    Readable.from(bytes).pipe(stream);
+  });
+  return providerFileId;
+}
+
+export async function downloadEncryptedHrmsBiometricAsset(providerFileId: string): Promise<Buffer> {
+  if (!providerFileId.startsWith(`${HRMS_BIOMETRIC_FOLDER}/`) || providerFileId.includes("..")) throw new Error("Invalid biometric asset identifier.");
+  configureCloudinary();
+  const url = cloudinary.utils.private_download_url(providerFileId, "bin", { resource_type: "raw", type: "authenticated", expires_at: Math.floor(Date.now() / 1000) + 60 });
+  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error("Biometric asset is unavailable.");
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > 3 * 1024 * 1024) throw new Error("Biometric asset exceeds its size limit.");
+  return bytes;
+}
+
+export async function deleteEncryptedHrmsBiometricAsset(providerFileId: string): Promise<void> {
+  if (!providerFileId.startsWith(`${HRMS_BIOMETRIC_FOLDER}/`) || providerFileId.includes("..")) throw new Error("Invalid biometric asset identifier.");
+  configureCloudinary();
+  const result = await cloudinary.uploader.destroy(providerFileId, { resource_type: "raw", type: "authenticated", invalidate: true });
+  if (result.result !== "ok" && result.result !== "not found") throw new Error("Cloudinary did not confirm biometric asset deletion.");
 }
 
 const INVOICE_DOCUMENT_FOLDER = "nextra/invoices";
