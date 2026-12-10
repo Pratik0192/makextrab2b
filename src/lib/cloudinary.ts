@@ -2,6 +2,7 @@ import "server-only";
 import { Readable } from "node:stream";
 import { v2 as cloudinary, type UploadApiResponse } from "cloudinary";
 import { InvoicePdfStorageError, normalizeInvoicePdfPublicId } from "@/lib/invoice-pdf-storage";
+import { normalizeHrmsProfilePhoto } from "@/lib/hrms/profile-photo";
 
 const CLOUDINARY_FOLDER = "nextra/products";
 const TAXONOMY_FOLDERS = { categories: "nextra/categories", collections: "nextra/collections" } as const;
@@ -125,6 +126,17 @@ export async function deleteLeadDocumentAsset(providerFileId: string): Promise<v
 }
 
 const HRMS_DOCUMENT_FOLDER = "nextra/hrms-documents";
+export async function uploadHrmsProfilePhoto(file: File): Promise<{ providerFileId: string; bytes: number; mimeType: string }> {
+  const bytes = await normalizeHrmsProfilePhoto(Buffer.from(await file.arrayBuffer()));
+  configureCloudinary();
+  const providerFileId = `${HRMS_DOCUMENT_FOLDER}/${crypto.randomUUID()}`;
+  await new Promise<void>((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream({ public_id: providerFileId, resource_type: "raw", type: "authenticated", overwrite: false }, (error, result) => error || !result ? reject(error ?? new Error("Upload failed.")) : resolve());
+    Readable.from(bytes).pipe(stream);
+  });
+  return { providerFileId, bytes: bytes.length, mimeType: "image/jpeg" };
+}
+
 export async function uploadHrmsDocument(file: File): Promise<{ providerFileId: string; bytes: number; mimeType: string }> {
   const ext = file.name.split(".").pop()?.toLowerCase();
   const allowed: Record<string, { mime: string; signature: number[] }> = {

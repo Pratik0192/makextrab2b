@@ -3,14 +3,14 @@ import { getAuthenticatedUserFromRequest } from "@/lib/auth";
 import { apiError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import type { AuthenticatedUser } from "@/types/auth";
-import { isHrmsEmployeeRole } from "@/lib/hrms/policy";
+import { canManageEmployeePasswords, isHrmsEmployeeRole } from "@/lib/hrms/policy";
 
 export { canAccessEmployee } from "@/lib/hrms/policy";
 
 export async function requireHrmsAdmin(request: NextRequest): Promise<AuthenticatedUser | NextResponse> {
   const user = await getAuthenticatedUserFromRequest(request);
   if (!user) return apiError(401, "UNAUTHENTICATED", "Sign in required.");
-  if (user.role !== "SUPER_ADMIN") return apiError(403, "FORBIDDEN", "Super Admin access is required for HRMS administration.");
+  if (!canManageEmployeePasswords(user.role)) return apiError(403, "FORBIDDEN", "Super Admin access is required for HRMS administration.");
   return user;
 }
 

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma";
 import { clearRateLimit, consumeRateLimit, getRequestRateLimitKey, hashPassword } from "@/lib/auth";
+import { validatePasswordStrength } from "@/lib/password-policy";
 import { prisma } from "@/lib/prisma";
 import type { AuthApiError, RegisterSuperAdminResponse } from "@/types/auth";
 
@@ -17,11 +18,6 @@ function safeSecretMatch(provided: string, configured: string): boolean {
   const providedBuffer = Buffer.from(provided, "utf8");
   const configuredBuffer = Buffer.from(configured, "utf8");
   return providedBuffer.length === configuredBuffer.length && timingSafeEqual(providedBuffer, configuredBuffer);
-}
-
-function isStrongPassword(password: string): boolean {
-  return password.length >= 12 && password.length <= 128 &&
-    /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password) && /[^A-Za-z0-9]/.test(password);
 }
 
 export async function POST(request: NextRequest) {
@@ -73,12 +69,8 @@ export async function POST(request: NextRequest) {
   if (password !== confirmPassword) {
     return NextResponse.json<AuthApiError>({ error: "Passwords do not match." }, { status: 400 });
   }
-  if (!isStrongPassword(password)) {
-    return NextResponse.json<AuthApiError>(
-      { error: "Use 12–128 characters with uppercase, lowercase, a number, and a symbol." },
-      { status: 400 },
-    );
-  }
+  const passwordError = validatePasswordStrength(password);
+  if (passwordError) return NextResponse.json<AuthApiError>({ error: passwordError }, { status: 400 });
 
   try {
     const passwordHash = await hashPassword(password);

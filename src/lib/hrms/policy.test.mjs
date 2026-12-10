@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canAccessEmployee, canArchiveEmployee, canLinkUserToEmployee, canSelfAccessEmployee, hasActiveEmployeeMapping, isHrmsEmployeeRole } from "./policy.ts";
+import { canAccessEmployee, canArchiveEmployee, canLinkUserToEmployee, canManageEmployeePasswords, canSelfAccessEmployee, hasActiveEmployeeMapping, isHrmsEmployeeRole } from "./policy.ts";
 import { parseFixedMonthlySalary } from "./config.ts";
 import { amount, cleanText, parseDate } from "./validation.ts";
 import { insertCreatedMaster } from "./master-list.ts";
@@ -20,6 +20,11 @@ test("employee ownership prevents ID substitution while Super Admin can administ
 test("Customer accounts cannot be linked as employees", () => {
   assert.equal(canLinkUserToEmployee("SALES_EXECUTIVE"), true);
   assert.equal(canLinkUserToEmployee("CUSTOMER"), false);
+});
+
+test("only Super Admin can manage employee passwords", () => {
+  assert.equal(canManageEmployeePasswords("SUPER_ADMIN"), true);
+  for (const role of ["SALES_MANAGER", "SALES_EXECUTIVE", "ACCOUNTS", "INVENTORY", "PURCHASE", "HR_MANAGER", "POS_CASHIER", "EMPLOYEE", "CUSTOMER"]) assert.equal(canManageEmployeePasswords(role), false);
 });
 
 test("duplicate user mapping checks count onboarding and active records but allow inactive history", () => {
