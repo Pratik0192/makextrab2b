@@ -1,5 +1,29 @@
 # HRMS Part 2 · Chapter 6: Attendance
 
+## SFace threshold calibration (separate, Super Admin controlled)
+
+The calibration workspace is `/admin/hrms/face-calibration`. It is separate from attendance and face enrollment. It uses the production YuNet/SFace image decode, one-face check, landmark alignment, 128-value embedding and cosine comparison code, but never calls attendance APIs. Captures are calibration-purpose opt-in only, AES-GCM encrypted with the existing `HRMS_BIOMETRIC_ENCRYPTION_KEY`, and held in authenticated private Cloudinary storage. Employee withdrawal removes that participant's comparison rows and private samples; closing a session removes its private dataset while retaining aggregate reports and audit events. If the session was verified, the verified threshold record remains active after dataset cleanup. No liveness check is performed.
+
+Each employee must separately agree in their employee workspace. The currently approved profile image is copied into encrypted calibration storage as the baseline. Employees submit fresh captures; coverage uses at least two distinct UTC capture dates, two device categories, and two lighting categories. The default minimums are 20 employees, 40 valid genuine comparisons, 190 distinct different-employee pairs, two capture dates per participant, two devices and two lighting categories. Operators can set `HRMS_FACE_CALIBRATION_MIN_EMPLOYEES`, `HRMS_FACE_CALIBRATION_MIN_GENUINE_COMPARISONS`, `HRMS_FACE_CALIBRATION_MIN_IMPOSTOR_COMPARISONS`, `HRMS_FACE_CALIBRATION_MIN_CAPTURE_SESSIONS`, `HRMS_FACE_CALIBRATION_MIN_DEVICE_CATEGORIES`, and `HRMS_FACE_CALIBRATION_MIN_LIGHTING_CATEGORIES` in deployment configuration before server startup. These are deployment requirements; changing them requires a new server configuration review. Invalid values fall back to the documented defaults.
+
+The report shows genuine/impostor percentiles and histograms, candidate FMR/FNMR (production accepts with `score >= threshold`), employee-grouped rates, coverage warnings and overlap status. Comparisons share employees and images, so they are correlated; the grouped rates and coverage checks reduce employee domination but do not make observations independent or establish a production security guarantee. A recommendation is withheld unless all configured coverage requirements are met and the observed genuine/impostor ranges do not overlap. Even then it is provisional and requires an explicitly confirmed Super Admin approval with password reauthentication.
+
+Approval records the candidate and previous valid configuration in restricted audit fields; it does not edit `.env` or enable attendance. After approval, an operator places the displayed value in the deployment's secret/environment manager as `HRMS_SFACE_COSINE_THRESHOLD` and restarts the server. Then the Super Admin selects **Verify after restart**. Verification activates the newest matching calibration record; attendance remains fail-closed unless the running finite `[-1, 1]` threshold exactly matches that verified record. Do not copy the value from browser/API logs or commit it to source control. For managed hosting, update the hosting secret manager and restart/redeploy; `.env` is only an example for local development.
+
+### Calibration manual test
+
+1. Apply the reviewed calibration migration in a safe test database, then start the application with existing YuNet/SFace model files, Cloudinary credentials and existing biometric encryption key. Do not change the key.
+2. Sign in as SUPER_ADMIN and open `/admin/hrms/face-calibration`. Confirm the eligible employee count and that the threshold is shown only as configured/not configured/invalid.
+3. Create a session with at least 20 eligible active employees; each must have a current approved reference. Sign in separately to each invited employee account at `/employee/hrms`, check the calibration consent box and explicitly consent. Confirm attendance consent alone does not create calibration data.
+4. Have each consenting employee upload at least two fresh single-face captures on separate days; vary device and lighting. Confirm duplicate files are rejected, invalid or multi-face images receive no score, and the self-service page returns no file identifiers or embeddings.
+5. Withdraw one participant; confirm that their samples/comparisons are removed and reanalysis excludes them. Recollect as needed to meet coverage.
+6. Analyze the session. Review counts, score distributions, percentiles, histograms, FMR/FNMR candidates, grouped rates, coverage warnings and overlap. Insufficient or overlapping data must not show an approvable candidate.
+7. For a supported report, use the explicit approval checkbox and current Super Admin password. Confirm the session becomes `APPROVED_PENDING_CONFIGURATION`; no attendance threshold/environment setting changes yet.
+8. Update the deployment secret outside the app, restart the server, then verify. Confirm the configured threshold value is not returned by the dashboard/status endpoints and that only the approved matching configuration marks the newest session active.
+9. Confirm calibration never creates `DailyAttendance`, `AttendanceEvent`, enrollment, or approval records. Close a non-active test session and verify encrypted files are deleted while its audit and aggregate report remain.
+
+The Prisma migration is intentionally created but not applied by this implementation. Run it only after review and against a safe development database before exercising the UI/API flow.
+
 ## Chapter completion summary
 
 The Chapter 5 employee PWA and face enrollment remain in place. Chapter 6 adds server-side YuNet/SFace face comparison, daily check-in/check-out, encrypted private evidence, exceptions, an employee correction request flow, and a Super Admin attendance view. The Prisma migration is present but has **not** been applied.

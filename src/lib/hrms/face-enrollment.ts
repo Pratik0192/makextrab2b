@@ -1,12 +1,12 @@
 import "server-only";
 import { FaceCheckStatus, FaceCaptureStep } from "@/generated/prisma/client";
 import { encryptBiometricBytes, decryptBiometricBytes } from "@/lib/hrms/biometric-crypto";
+import { isManualFaceReviewEnabled, validateFaceCaptureFileMetadata } from "@/lib/hrms/face-enrollment-policy";
 
-const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
 const FORMAT_BY_MIME = { "image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp" } as const;
 
 export type FaceCaptureInput = { step: FaceCaptureStep; file: File };
-export type FaceVerificationInput = { referencePhoto: Buffer; captures: Record<FaceCaptureStep, Buffer>; matchThreshold: number; livenessThreshold: number };
+export type FaceVerificationInput = { referencePhoto: Buffer; capture: Buffer; matchThreshold: number; livenessThreshold: number };
 export type ProviderCheck = { passed: boolean; score: number; provider: string };
 export interface FaceVerificationProvider { verify(input: FaceVerificationInput): Promise<ProviderCheck> }
 export interface FaceLivenessProvider { verify(input: FaceVerificationInput): Promise<ProviderCheck> }
@@ -25,7 +25,7 @@ export function faceThresholds() {
   };
 }
 
-export function manualFaceReviewEnabled() { return process.env.HRMS_FACE_MANUAL_REVIEW_ENABLED === "true"; }
+export function manualFaceReviewEnabled() { return isManualFaceReviewEnabled(process.env.HRMS_FACE_MANUAL_REVIEW_ENABLED); }
 
 export function rawCaptureRetentionDays() {
   const days = Number(process.env.HRMS_FACE_RAW_RETENTION_DAYS);
@@ -35,10 +35,11 @@ export function rawCaptureRetentionDays() {
 export { encryptBiometricBytes, decryptBiometricBytes };
 
 export async function validateAndNormalizeFaceCapture(file: File): Promise<{ bytes: Buffer; mimeType: "image/jpeg" }> {
+  const metadataError = validateFaceCaptureFileMetadata(file);
+  if (metadataError) throw new Error(metadataError);
   const sharpModule = await import("sharp");
   const sharp = sharpModule.default;
   const expectedFormat = FORMAT_BY_MIME[file.type as keyof typeof FORMAT_BY_MIME];
-  if (!expectedFormat || file.size < 16 || file.size > MAX_CAPTURE_BYTES) throw new Error("Use a clear JPG, PNG, or WEBP image up to 2 MB for each face position.");
   const input = Buffer.from(await file.arrayBuffer());
   const image = sharp(input, { failOn: "error", limitInputPixels: 16_777_216 });
   const metadata = await image.metadata();

@@ -222,15 +222,15 @@ Attendance is reachable from the employee shell’s **Attendance** section on `/
 1. Sign in as the active, approved test employee.
 2. Open `/employee/hrms` (or `/employee/dashboard`) → **Attendance**. Confirm today’s India-time date and current attendance state.
 3. Click **Check In**. Grant camera permission. Follow face framing/lighting guidance.
-4. Click **Capture face photo**. Confirm the captured face is retained in the page’s temporary flow.
-5. Click **Capture office background and verify** to take the separate background image and submit both captures.
-6. Wait for the server response; do not navigate away or click repeatedly. Expected: success only after server-side recognition and evidence handling; the section shows **Checked in**, India-time timestamp, and late minutes if applicable. UI uses separate captures and a fresh idempotency key per attempt.
+4. Click **Capture face photo**. Review the single photo and retake it if needed.
+5. Click **Verify & Check In** to submit the face photo for server-side verification. No office-background photo is requested.
+6. Wait for the server response; do not navigate away or click repeatedly. Expected: success only after server-side recognition and evidence handling; the section shows **Checked in**, India-time timestamp, and late minutes if applicable. Each attempt uses a fresh idempotency key.
 7. Late minutes are calculated against 11:30 India time: before/at 11:30 is 0, 11:31 is 1, etc. Use a test clock only if the authorized test setup provides one; do not alter machine/database time to force a result.
 
 #### H2. Check out
 
 1. Keep the same active employee signed in after a successful check-in.
-2. In Attendance, click **Check Out**. Repeat the camera/face capture and separate office-background capture.
+2. In Attendance, click **Check Out**. Repeat the single face capture and review step, then click **Verify & Check Out**.
 3. Wait for server verification. Expected: the same day’s attendance shows **Checked out**, with both timestamps and successful verification. After completion, the UI says attendance for today is complete and does not offer another normal check-out.
 
 #### H3. Verify in Super Admin attendance console
@@ -458,14 +458,14 @@ Mark each item **Pass**, **Fail**, or **Blocked** and include the test employee 
 
 ### 10. Attendance check-in
 
-- [ ] Eligible approved employee captured face and office background separately.
+- [ ] Eligible approved employee submitted one face photo; no background photo was requested.
 - [ ] Server-side success and check-in timestamp/status verified.
 - [ ] Late minutes verified using the India-time rule where feasible.
 - [ ] Wrong identity, no/multiple face, blur/lighting, camera denial, and missing/unapproved enrollment fail safely.
 
 ### 11. Attendance check-out
 
-- [ ] Eligible employee completed separate face/background capture and server verification.
+- [ ] Eligible employee completed single-face capture and server verification.
 - [ ] Check-out timestamp and completed status verified.
 - [ ] Duplicate checkout and checkout-without-check-in rejected.
 - [ ] Idempotency behavior tested only with a controlled non-production same-key replay.

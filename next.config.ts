@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  allowedDevOrigins: [
+    "https://validly-gyral-macie.ngrok-free.dev",
+  ],
 };
 
 export default nextConfig;

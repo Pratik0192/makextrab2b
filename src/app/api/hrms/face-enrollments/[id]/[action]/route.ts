@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
 import { manualFaceReviewEnabled } from "@/lib/hrms/face-enrollment";
-import { canApproveFaceEnrollment } from "@/lib/hrms/face-enrollment-policy";
+import { canApproveFaceEnrollment, requiresManualFaceEnrollmentApprovalReason } from "@/lib/hrms/face-enrollment-policy";
 
 class FaceActionError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 const headers = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" };
@@ -23,11 +23,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (!current) throw new FaceActionError("Enrollment not found.", 404);
       let status: FaceEnrollmentStatus;
       let auditAction: FaceEnrollmentAuditAction;
+      let manualApproval = false;
       let data: Record<string, unknown> = { reviewedById: auth.id, reviewedAt: new Date() };
       if (action === "approve") {
-        if (current.status !== FaceEnrollmentStatus.PENDING_APPROVAL) throw new FaceActionError("This enrollment is not awaiting approval.", 409);
-        if (!canApproveFaceEnrollment(current.status, current.verificationStatus, current.livenessStatus, manualFaceReviewEnabled())) throw new FaceActionError("Approval is disabled until identity verification and liveness providers are configured, or manual review is explicitly enabled.", 409);
-        if ((current.verificationStatus !== "PASSED" || current.livenessStatus !== "PASSED") && !reason) throw new FaceActionError("Enter a reason for manual approval because one or more provider checks are unavailable or failed.", 400);
+        const manualReviewEnabled = manualFaceReviewEnabled();
+        if (!canApproveFaceEnrollment(current.status, current.verificationStatus, current.livenessStatus, manualReviewEnabled)) {
+          throw new FaceActionError(current.status === FaceEnrollmentStatus.PENDING_VERIFICATION ? "Manual approval is disabled. This enrollment is still awaiting provider verification." : "This enrollment is not eligible for approval.", 409);
+        }
+        manualApproval = requiresManualFaceEnrollmentApprovalReason(current.status, current.verificationStatus, current.livenessStatus);
+        if (manualApproval && !reason) throw new FaceActionError("Enter a reason for manual approval because one or more provider checks are unavailable or failed.", 400);
         const otherApproved = await tx.employeeFaceEnrollment.findFirst({ where: { employeeId: current.employeeId, status: FaceEnrollmentStatus.APPROVED, id: { not: id } }, select: { id: true } });
         if (otherApproved) throw new FaceActionError("Revoke the existing approved enrollment before approving a replacement.", 409);
         const employee = await tx.employee.findUnique({ where: { id: current.employeeId }, select: { profilePhotoDocumentId: true } });
@@ -46,8 +50,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       } else {
         throw new FaceActionError("Unknown enrollment action.", 404);
       }
-      const updated = await tx.employeeFaceEnrollment.update({ where: { id }, data: { ...data, status } });
-      await tx.faceEnrollmentAudit.create({ data: { enrollmentId: id, actorId: auth.id, action: auditAction, reason: reason || null } });
+      const updatedCount = await tx.employeeFaceEnrollment.updateMany({ where: { id, status: current.status }, data: { ...data, status } });
+      if (updatedCount.count !== 1) throw new FaceActionError("This enrollment has already changed. Refresh and review the current record.", 409);
+      const updated = await tx.employeeFaceEnrollment.findUniqueOrThrow({ where: { id } });
+      await tx.faceEnrollmentAudit.create({ data: { enrollmentId: id, actorId: auth.id, action: auditAction, reason: reason || null, ...(action === "approve" ? { details: { manualReview: manualApproval, verificationStatus: updated.verificationStatus, livenessStatus: updated.livenessStatus } } : {}) } });
       return updated;
     });
     return NextResponse.json({ item: { id: item.id, status: item.status, reviewedAt: item.reviewedAt, rejectionReason: item.rejectionReason, revokedAt: item.revokedAt, revocationReason: item.revocationReason } }, { headers });

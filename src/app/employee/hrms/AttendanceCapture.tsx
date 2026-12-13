@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import api from "@/lib/axios";
+import { createLocalFaceLandmarker, type LocalFaceLandmarker } from "@/lib/hrms/mediapipe-client";
+import { ATTENDANCE_FORM_HEADERS } from "@/lib/hrms/attendance-policy";
 
 type Point = { x: number; y: number };
-type Landmarker = { detectForVideo(video: HTMLVideoElement, time: number): { faceLandmarks?: Point[][] }; close(): void };
+type Landmarker = LocalFaceLandmarker;
 type Attendance = { attendanceDate: string; checkInAt: string | null; checkOutAt: string | null; lateMinutes: number; status: string };
 type Correction = { id: string; attendanceDate: string; reason: string; status: string; createdAt: string; reviewRemarks: string | null };
-const VERSION = "0.10.22";
-const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}/wasm`;
-const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const day = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -48,7 +48,8 @@ export default function AttendanceCapture() {
   const videoRef = useRef<HTMLVideoElement>(null), streamRef = useRef<MediaStream | null>(null), landmarkerRef = useRef<Landmarker | null>(null), busyRef = useRef(false);
   const [attendance, setAttendance] = useState<Attendance | null>(null), [history, setHistory] = useState<Attendance[]>([]);
   const [corrections, setCorrections] = useState<Correction[]>([]);
-  const [capturedFace, setCapturedFace] = useState<File | null>(null);
+  const [capturedFace, setCapturedFace] = useState<File | null>(null), [capturedFacePreview, setCapturedFacePreview] = useState<string | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
   const [correctionMessage, setCorrectionMessage] = useState(""), [correctionBusy, setCorrectionBusy] = useState(false);
   const [phase, setPhase] = useState<"idle" | "camera" | "verifying">("idle"), [guide, setGuide] = useState("Open the camera when you are ready."), [error, setError] = useState("");
   const [landmarkerReady, setLandmarkerReady] = useState(false), [loading, setLoading] = useState(true);
@@ -58,7 +59,7 @@ export default function AttendanceCapture() {
     try { const response = await api.get("/api/hrms/me/attendance", { headers: { "Cache-Control": "no-store" } }); setAttendance(response.data.today); setHistory(response.data.history || []); setError(""); void api.get("/api/hrms/me/attendance/corrections", { headers: { "Cache-Control": "no-store" } }).then((result) => setCorrections(result.data.items || [])).catch(() => undefined); }
     catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
   }
-  useEffect(() => { void load(); return () => { void stopCamera(); }; }, []);
+  useEffect(() => { void load(); return () => { void stopCamera(); if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current); }; }, []);
 
   async function stopCamera() {
     streamRef.current?.getTracks().forEach((track) => track.stop()); streamRef.current = null;
@@ -69,43 +70,52 @@ export default function AttendanceCapture() {
   async function startCamera() {
     setError("");
     try {
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw new Error("Camera access needs a supported browser on a secure connection. Open this page using HTTPS.");
       setPhase("camera");
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const media = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
       streamRef.current = media;
       if (videoRef.current) { videoRef.current.srcObject = media; await videoRef.current.play(); }
-      const importUrl = new Function("url", "return import(url)") as (url: string) => Promise<{ FilesetResolver: { forVisionTasks(url: string): Promise<unknown> }; FaceLandmarker: { createFromOptions(files: unknown, options: Record<string, unknown>): Promise<Landmarker> } }>;
-      const vision = await importUrl(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}/vision_bundle.mjs`);
-      const files = await vision.FilesetResolver.forVisionTasks(WASM);
-      try { landmarkerRef.current = await vision.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate: "GPU" }, runningMode: "VIDEO", numFaces: 2, minFaceDetectionConfidence: 0.6, minFacePresenceConfidence: 0.6, minTrackingConfidence: 0.6 }); }
-      catch { landmarkerRef.current = await vision.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate: "CPU" }, runningMode: "VIDEO", numFaces: 2, minFaceDetectionConfidence: 0.6, minFacePresenceConfidence: 0.6, minTrackingConfidence: 0.6 }); }
+      landmarkerRef.current = await createLocalFaceLandmarker();
       setLandmarkerReady(true); setPhase("camera"); setGuide("Look at the camera. Keep only your face in the frame and use good lighting.");
-    } catch { await stopCamera(); setPhase("idle"); setError("Camera or face guidance could not start. Check camera permission and try again."); }
+    } catch (error) { await stopCamera(); setPhase("idle"); setError(error instanceof Error ? error.message : "Camera or face guidance could not start. Check camera permission and retry."); }
+  }
+
+  function clearCapturedFace() {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = null; setCapturedFacePreview(null); setCapturedFace(null);
+  }
+
+  function retakeFace() {
+    clearCapturedFace(); setGuide("Look at the camera. Keep only your face in the frame and use good lighting."); setError("");
+  }
+
+  async function captureFace() {
+    if (busyRef.current || !videoRef.current || !landmarkerRef.current) return;
+    setError("");
+    try {
+      const result = landmarkerRef.current.detectForVideo(videoRef.current, performance.now());
+      const guidanceError = validateGuidance(videoRef.current, result.faceLandmarks || []);
+      if (guidanceError) { setGuide(guidanceError); setError(guidanceError); return; }
+      const image = await capture(videoRef.current);
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = URL.createObjectURL(image);
+      setCapturedFacePreview(previewUrlRef.current); setCapturedFace(image); setGuide("Review your face photo. Retake it if needed, or submit it for verification.");
+    } catch { setError("Camera capture failed. Please try again."); }
   }
 
   async function submit() {
-    if (busyRef.current || !videoRef.current || !landmarkerRef.current) return;
+    if (busyRef.current || !capturedFace) return;
     setError("");
-    if (!capturedFace) {
-      try {
-        const result = landmarkerRef.current.detectForVideo(videoRef.current, performance.now());
-        const guidanceError = validateGuidance(videoRef.current, result.faceLandmarks || []);
-        if (guidanceError) { setGuide(guidanceError); setError(guidanceError); return; }
-        setCapturedFace(await capture(videoRef.current)); setGuide("Face photo captured. Now point the camera toward the office background and capture it separately.");
-      }
-      catch { setError("Camera capture failed. Please try again."); }
-      return;
-    }
     busyRef.current = true; setPhase("verifying"); setGuide("Verifying your attendance...");
     const start = Date.now();
     try {
-      const backgroundImage = await capture(videoRef.current);
-      const form = new FormData(); form.set("faceImage", capturedFace); form.set("backgroundImage", backgroundImage); form.set("idempotencyKey", crypto.randomUUID());
-      const request = api.post(`/api/hrms/me/attendance/${attendance?.checkInAt ? "check-out" : "check-in"}`, form, { headers: { "Cache-Control": "no-store" } });
+      const form = new FormData(); form.append("faceImage", capturedFace, "attendance-face.jpg"); form.append("idempotencyKey", crypto.randomUUID());
+      const request = api.post(`/api/hrms/me/attendance/${attendance?.checkInAt ? "check-out" : "check-in"}`, form, { headers: { ...ATTENDANCE_FORM_HEADERS, "Cache-Control": "no-store" } });
       const [response] = await Promise.all([request, wait(Math.max(0, 5000 - (Date.now() - start)))]);
       setAttendance(response.data.item); setGuide("Attendance recorded successfully."); await load();
     } catch (e) { setError(errorMessage(e)); setGuide("Please follow the guidance and try again."); }
-    finally { await wait(Math.max(0, 5000 - (Date.now() - start))); await stopCamera(); setPhase("idle"); setCapturedFace(null); busyRef.current = false; }
+    finally { await wait(Math.max(0, 5000 - (Date.now() - start))); await stopCamera(); setPhase("idle"); clearCapturedFace(); busyRef.current = false; }
   }
 
   const isCheckedIn = Boolean(attendance?.checkInAt && !attendance.checkOutAt);
@@ -121,7 +131,7 @@ export default function AttendanceCapture() {
     <p className="mt-1 text-sm text-slate-600">{new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeZone: "Asia/Kolkata" }).format(new Date())} · India time</p>
     {loading ? <p className="mt-3 text-sm text-slate-500">Loading your attendance…</p> : <div className="mt-3 rounded-lg bg-slate-50 p-4 text-sm"><p><strong>Status:</strong> {attendance ? attendance.checkOutAt ? "Checked out" : isCheckedIn ? "Checked in" : attendance.status : "Not checked in"}</p><p><strong>Check-in:</strong> {attendance?.checkInAt ? new Date(attendance.checkInAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"} {attendance?.lateMinutes ? `· ${attendance.lateMinutes} late minute(s)` : ""}</p><p><strong>Check-out:</strong> {attendance?.checkOutAt ? new Date(attendance.checkOutAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}</p></div>}
     {error && <p role="alert" className="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {phase !== "idle" && <div className="mt-4 space-y-3"><video ref={videoRef} playsInline muted className="mx-auto max-h-80 w-full rounded-lg bg-black"/><p aria-live="polite" className="text-center text-sm font-medium">{phase === "verifying" ? "Verifying your attendance..." : landmarkerReady ? guide : "Starting face guidance…"}</p>{phase === "camera" && <button disabled={!landmarkerReady} onClick={() => void submit()} className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50">{capturedFace ? "Capture office background and verify" : "Capture face photo"}</button>}</div>}
+    {phase !== "idle" && <div className="mt-4 space-y-3"><video ref={videoRef} playsInline muted className={`mx-auto max-h-80 w-full rounded-lg bg-black ${capturedFace ? "hidden" : ""}`}/>{capturedFacePreview && <Image src={capturedFacePreview} alt="Captured attendance face photo" width={1280} height={720} unoptimized className="mx-auto max-h-80 w-full rounded-lg bg-black object-contain"/>}<p aria-live="polite" className="text-center text-sm font-medium">{phase === "verifying" ? "Verifying your attendance..." : landmarkerReady ? guide : "Starting face guidance…"}</p>{phase === "camera" && (capturedFace ? <div className="space-y-2"><button disabled={!landmarkerReady} onClick={retakeFace} className="w-full rounded-lg border px-5 py-3 font-semibold disabled:opacity-50">Retake face photo</button><button onClick={() => void submit()} className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white">Verify &amp; {isCheckedIn ? "Check Out" : "Check In"}</button></div> : <button disabled={!landmarkerReady} onClick={() => void captureFace()} className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50">Capture face photo</button>)}</div>}
     {phase === "idle" && !attendance?.checkOutAt && <button disabled={loading} onClick={() => void startCamera()} className="mt-4 min-h-12 w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50">{isCheckedIn ? "Check Out" : "Check In"}</button>}
     {phase === "idle" && attendance?.checkOutAt && <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Attendance for today is complete.</p>}
     {history.length > 0 && <div className="mt-5"><h3 className="font-medium">Recent attendance</h3><ul className="mt-2 divide-y">{history.map((row) => <li key={row.attendanceDate} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{new Date(row.attendanceDate).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</span><span>{row.status}{row.lateMinutes ? ` · ${row.lateMinutes}m late` : ""}</span><span>{row.checkInAt ? new Date(row.checkInAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"} – {row.checkOutAt ? new Date(row.checkOutAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}</span></li>)}</ul></div>}

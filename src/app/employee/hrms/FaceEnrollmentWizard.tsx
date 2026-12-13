@@ -3,49 +3,54 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import api from "@/lib/axios";
 import { toast } from "sonner";
+import { createLocalFaceLandmarker, type LocalFaceLandmarker } from "@/lib/hrms/mediapipe-client";
+import { FACE_ENROLLMENT_FORM_HEADERS, manuallyApprovedCheckLabels } from "@/lib/hrms/face-enrollment-policy";
 
-const STEPS = [
-  { id: "STRAIGHT", title: "Look straight", help: "Look at the camera and keep your face inside the frame." },
-  { id: "RIGHT", title: "Turn right", help: "Slowly turn your face to your right." },
-  { id: "LEFT", title: "Turn left", help: "Slowly turn your face to your left." },
-  { id: "UP", title: "Look up", help: "Gently tilt your face upwards." },
-  { id: "DOWN", title: "Look down", help: "Gently tilt your face downwards." },
-] as const;
-type StepId = (typeof STEPS)[number]["id"];
 type Capture = { file: File; previewUrl: string };
-type Enrollment = { id: string; status: string; verificationStatus: string; livenessStatus: string; submittedAt: string | null; reenrollmentRequestedAt: string | null; reviewedAt: string | null; rejectionReason: string | null; revokedAt: string | null; revocationReason: string | null; audit: { action: string; reason: string | null; createdAt: string }[] };
-type Point = { x: number; y: number };
-type LandmarkResult = { faceLandmarks?: Point[][] };
-type Landmarker = { detectForVideo(video: HTMLVideoElement, time: number): LandmarkResult; close(): void };
-type MediaPipeModule = { FilesetResolver: { forVisionTasks(url: string): Promise<unknown> }; FaceLandmarker: { createFromOptions(files: unknown, options: Record<string, unknown>): Promise<Landmarker> } };
-const MEDIAPIPE_VERSION = "0.10.22";
-const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
-const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+type Enrollment = {
+  id: string;
+  status: string;
+  verificationStatus: string;
+  livenessStatus: string;
+  submittedAt: string | null;
+  reenrollmentRequestedAt: string | null;
+  reviewedAt: string | null;
+  rejectionReason: string | null;
+  revokedAt: string | null;
+  revocationReason: string | null;
+  audit: { action: string; reason: string | null; createdAt: string }[];
+};
 
-function statusLabel(status: string) { return status.replaceAll("_", " ").toLowerCase().replace(/^./, (letter) => letter.toUpperCase()); }
+function statusLabel(status: string) {
+  return status.replaceAll("_", " ").toLowerCase().replace(/^./, (letter) => letter.toUpperCase());
+}
 
 export default function FaceEnrollmentWizard({ profilePhotoUrl }: { profilePhotoUrl: string | null }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const cameraGenerationRef = useRef(0);
-  const landmarkerRef = useRef<Landmarker | null>(null);
+  const landmarkerRef = useRef<LocalFaceLandmarker | null>(null);
   const frameRef = useRef<number | null>(null);
   const cameraStartingRef = useRef(false);
+  const captureInFlightRef = useRef(false);
+  const captureReadyRef = useRef(false);
   const stableSinceRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef(-1);
   const lightCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const capturedRef = useRef<Partial<Record<StepId, Capture>>>({});
+  const capturedRef = useRef<Capture | null>(null);
   const [items, setItems] = useState<Enrollment[]>([]);
   const [manualReviewEnabled, setManualReviewEnabled] = useState(false);
   const [retentionDays, setRetentionDays] = useState(30);
-  const [phase, setPhase] = useState<"idle" | "camera" | "review">("idle");
-  const [stepIndex, setStepIndex] = useState(0);
-  const [captures, setCaptures] = useState<Partial<Record<StepId, Capture>>>({});
+  const [phase, setPhase] = useState<"idle" | "camera" | "preview" | "consent">("idle");
+  const [capture, setCapture] = useState<Capture | null>(null);
+  const [captureReady, setCaptureReady] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [blockReason, setBlockReason] = useState("");
   const [guide, setGuide] = useState("Choose Start enrollment when you are ready. The camera will only start after you tap it.");
   const [stableFrames, setStableFrames] = useState(0);
   const [consent, setConsent] = useState(false);
+  const [consentError, setConsentError] = useState("");
+  const consentAcceptedRef = useRef(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -67,6 +72,7 @@ export default function FaceEnrollmentWizard({ profilePhotoUrl }: { profilePhoto
   const stopCamera = useCallback(() => {
     cameraGenerationRef.current++;
     cameraStartingRef.current = false;
+    captureInFlightRef.current = false;
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -78,65 +84,21 @@ export default function FaceEnrollmentWizard({ profilePhotoUrl }: { profilePhoto
 
   useEffect(() => {
     void load();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
     if ("serviceWorker" in navigator && window.isSecureContext) {
       void navigator.serviceWorker.register("/sw.js", { scope: "/employee/hrms" }).catch(() => undefined);
     }
     return () => {
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
       stopCamera();
-      Object.values(capturedRef.current).forEach((capture) => capture && URL.revokeObjectURL(capture.previewUrl));
+      if (capturedRef.current) URL.revokeObjectURL(capturedRef.current.previewUrl);
     };
   }, [load, stopCamera]);
-
-  const beginEnrollment = async () => {
-    if (blockReason) return;
-    if (cameraStartingRef.current) return;
-    cameraStartingRef.current = true;
-    const generation = ++cameraGenerationRef.current;
-    setCameraError("");
-    setGuide("Requesting camera access…");
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError("Camera access needs a supported browser on a secure connection. Open this page in Chrome, Edge, Safari, or Firefox using HTTPS.");
-      cameraStartingRef.current = false;
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
-      if (generation !== cameraGenerationRef.current) { stream.getTracks().forEach((track) => track.stop()); cameraStartingRef.current = false; return; }
-      streamRef.current = stream;
-      setPhase("camera");
-      setStepIndex(0);
-      setGuide("Loading the face guide. Keep this page open and stay connected to the internet.");
-      const importUrl = new Function("url", "return import(url)") as (url: string) => Promise<MediaPipeModule>;
-      const vision = await importUrl(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/vision_bundle.mjs`);
-      if (generation !== cameraGenerationRef.current) return;
-      const files = await vision.FilesetResolver.forVisionTasks(WASM_URL);
-      let landmarker: Landmarker;
-      try {
-        landmarker = await vision.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL_URL, delegate: "GPU" }, runningMode: "VIDEO", numFaces: 2, minFaceDetectionConfidence: 0.6, minFacePresenceConfidence: 0.6, minTrackingConfidence: 0.6, outputFacialTransformationMatrixes: true });
-      } catch {
-        landmarker = await vision.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL_URL, delegate: "CPU" }, runningMode: "VIDEO", numFaces: 2, minFaceDetectionConfidence: 0.6, minFacePresenceConfidence: 0.6, minTrackingConfidence: 0.6, outputFacialTransformationMatrixes: true });
-      }
-      if (generation !== cameraGenerationRef.current) { landmarker.close(); return; }
-      landmarkerRef.current = landmarker;
-      if (!videoRef.current) throw new Error("Camera preview is unavailable. Please retry.");
-      videoRef.current.srcObject = stream;
-      await videoRef.current.play();
-      setGuide(STEPS[0].help);
-      setStableFrames(0);
-      stableSinceRef.current = null;
-      cameraStartingRef.current = false;
-      frameRef.current = requestAnimationFrame(scanFrame);
-    } catch (error) {
-      if (generation !== cameraGenerationRef.current) { cameraStartingRef.current = false; return; }
-      stopCamera();
-      setPhase("idle");
-      cameraStartingRef.current = false;
-      const name = (error as { name?: string }).name;
-      const message = name === "NotAllowedError" ? "Camera permission was denied. Allow camera access in your browser settings, then retry." : name === "NotFoundError" ? "No camera was found on this device." : name === "NotReadableError" ? "The camera is busy in another app. Close that app and retry." : error instanceof Error ? error.message : "The camera could not start. Check your browser and retry.";
-      setCameraError(message);
-      setGuide("The camera did not start.");
-    }
-  };
 
   const scanFrame = () => {
     const video = videoRef.current;
@@ -150,17 +112,20 @@ export default function FaceEnrollmentWizard({ profilePhotoUrl }: { profilePhoto
       return;
     }
     lastVideoTimeRef.current = video.currentTime;
+    const resetReadiness = (message: string) => {
+      stableSinceRef.current = null;
+      captureReadyRef.current = false;
+      setCaptureReady(false);
+      setStableFrames(0);
+      setGuide(message);
+    };
     try {
       const result = landmarker.detectForVideo(video, performance.now());
       const faces = result.faceLandmarks || [];
       if (faces.length === 0) {
-        setGuide("No face detected. Move into the frame and face the light.");
-        stableSinceRef.current = null;
-        setStableFrames(0);
+        resetReadiness("No face detected. Keep your face straight towards the camera and move into the frame.");
       } else if (faces.length > 1) {
-        setGuide("More than one face detected. Please make sure you are alone in the frame.");
-        stableSinceRef.current = null;
-        setStableFrames(0);
+        resetReadiness("More than one face detected. Keep only yourself visible in the frame.");
       } else {
         const points = faces[0];
         const xs = points.map((point) => point.x);
@@ -169,47 +134,45 @@ export default function FaceEnrollmentWizard({ profilePhotoUrl }: { profilePhoto
         const height = Math.max(...ys) - Math.min(...ys);
         const keyPoints = [points[1], points[10], points[33], points[152], points[263]];
         if (points.length < 300 || keyPoints.some((point) => !point || !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
-          setGuide("Keep your eyes, nose, and mouth visible. Move anything covering your face.");
-          stableSinceRef.current = null;
-          setStableFrames(0);
+          resetReadiness("Keep your eyes, nose, and mouth visible. Move anything covering your face.");
         } else if (width < 0.2 || height < 0.24) {
-          setGuide("Move a little closer so your face is easy to see.");
-          stableSinceRef.current = null;
-          setStableFrames(0);
+          resetReadiness("Move a little closer so your face is easy to see.");
         } else if (width > 0.78 || height > 0.84) {
-          setGuide("Move a little farther away so your whole face fits in the frame.");
-          stableSinceRef.current = null;
-          setStableFrames(0);
+          resetReadiness("Move a little farther away so your whole face fits in the frame.");
         } else {
           const lightCanvas = lightCanvasRef.current || (lightCanvasRef.current = document.createElement("canvas"));
-          lightCanvas.width = 16; lightCanvas.height = 16;
+          lightCanvas.width = 16;
+          lightCanvas.height = 16;
           const lightContext = lightCanvas.getContext("2d", { willReadFrequently: true });
           lightContext?.drawImage(video, 0, 0, 16, 16);
           const pixels = lightContext?.getImageData(0, 0, 16, 16).data;
           let brightness = 0;
           if (pixels) for (let i = 0; i < pixels.length; i += 4) brightness += (pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114) / (pixels.length / 4);
           if (brightness < 30 || brightness > 230) {
-            setGuide("The light is too low or too bright. Face a window or move away from strong light.");
-            stableSinceRef.current = null;
-            setStableFrames(0);
+            resetReadiness("Lighting is insufficient or too bright. Face a light source and avoid strong backlight.");
           } else {
             const eyeLine = (points[33].y + points[263].y) / 2;
             const eyeDistance = Math.max(0.001, Math.abs(points[33].x - points[263].x));
             const yaw = (points[1].x - (points[33].x + points[263].x) / 2) / eyeDistance;
             const pitch = (points[1].y - eyeLine) / Math.max(0.001, points[152].y - eyeLine);
-            const step = STEPS[stepIndex];
-            const inPosition = step.id === "STRAIGHT" ? Math.abs(yaw) < 0.1 && pitch > 0.32 && pitch < 0.51 : step.id === "RIGHT" ? yaw < -0.16 : step.id === "LEFT" ? yaw > 0.16 : step.id === "UP" ? pitch < 0.29 : pitch > 0.54;
-            if (!inPosition) {
-              setGuide(step.help);
-              stableSinceRef.current = null;
-              setStableFrames(0);
+            // Keep the existing Chapter 5 front-facing bounds.
+            const facingForward = Math.abs(yaw) < 0.1 && pitch > 0.32 && pitch < 0.51;
+            if (!facingForward) {
+              resetReadiness("Keep your face straight towards the camera.");
             } else {
               const now = performance.now();
               if (stableSinceRef.current === null) stableSinceRef.current = now;
               const count = Math.min(100, Math.round(((now - stableSinceRef.current) / 850) * 100));
               setStableFrames(count);
-              setGuide(count >= 100 ? "Hold still… capturing now." : "Good. Hold still for a moment.");
-              if (count >= 100) void captureCurrentStep(video);
+              if (count >= 100) {
+                captureReadyRef.current = true;
+                setCaptureReady(true);
+                setGuide("Face is clear and front-facing. You can capture now.");
+              } else {
+                captureReadyRef.current = false;
+                setCaptureReady(false);
+                setGuide("Keep still while we check the framing and lighting.");
+              }
             }
           }
         }
@@ -223,55 +186,130 @@ export default function FaceEnrollmentWizard({ profilePhotoUrl }: { profilePhoto
     frameRef.current = requestAnimationFrame(scanFrame);
   };
 
-  const captureCurrentStep = async (video: HTMLVideoElement) => {
-    if (stableSinceRef.current === null) return;
+  const beginEnrollment = async () => {
+    if (blockReason || cameraStartingRef.current) return;
+    cameraStartingRef.current = true;
+    const generation = ++cameraGenerationRef.current;
+    setCameraError("");
+    setCaptureReady(false);
+    captureReadyRef.current = false;
     stableSinceRef.current = null;
-    const step = STEPS[stepIndex];
+    lastVideoTimeRef.current = -1;
+    setStableFrames(0);
+    setGuide("Requesting camera access…");
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Camera access needs a supported browser on a secure connection. Open this page using HTTPS.");
+      cameraStartingRef.current = false;
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (generation !== cameraGenerationRef.current) { stream.getTracks().forEach((track) => track.stop()); cameraStartingRef.current = false; return; }
+      streamRef.current = stream;
+      setPhase("camera");
+      setGuide("Loading the local face guide. This may take a moment the first time.");
+      const landmarker = await createLocalFaceLandmarker({ outputFacialTransformationMatrixes: true });
+      if (generation !== cameraGenerationRef.current) { landmarker.close(); return; }
+      landmarkerRef.current = landmarker;
+      if (!videoRef.current) throw new Error("Camera preview is unavailable. Please retry.");
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play();
+      setGuide("Keep your face straight towards the camera, inside the frame, and well lit. Keep only one face visible.");
+      cameraStartingRef.current = false;
+      frameRef.current = requestAnimationFrame(scanFrame);
+    } catch (error) {
+      if (generation !== cameraGenerationRef.current) { cameraStartingRef.current = false; return; }
+      stopCamera();
+      setPhase("idle");
+      cameraStartingRef.current = false;
+      console.error("HRMS face-enrollment camera initialization failed", error);
+      const name = (error as { name?: string }).name;
+      const message = name === "NotAllowedError" ? "Camera permission was denied. Allow camera access in your browser settings, then retry." : name === "NotFoundError" ? "No camera was found on this device." : name === "NotReadableError" ? "The camera is busy in another app. Close that app and retry." : error instanceof Error ? error.message : "The camera could not start. Check your browser and retry.";
+      setCameraError(message);
+      setGuide("The camera did not start.");
+    }
+  };
+
+  const capturePhoto = async () => {
+    const video = videoRef.current;
+    if (!video || !captureReadyRef.current || captureInFlightRef.current) return;
+    captureInFlightRef.current = true;
+    captureReadyRef.current = false;
+    setCaptureReady(false);
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
     const context = canvas.getContext("2d");
-    if (!context) { setGuide("The camera could not capture this position. Please retry."); return; }
+    if (!context) {
+      captureInFlightRef.current = false;
+      setGuide("The camera could not capture the photo. Please try again.");
+      return;
+    }
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((blob) => {
-      if (!blob) { setGuide("The camera could not capture this position. Please retry."); return; }
-      const capture = { file: new File([blob], `${step.id.toLowerCase()}.jpg`, { type: "image/jpeg" }), previewUrl: URL.createObjectURL(blob) };
-      capturedRef.current[step.id] = capture;
-      setCaptures({ ...capturedRef.current });
-      const next = stepIndex + 1;
-      if (next >= STEPS.length) {
-        stopCamera();
-        setPhase("review");
-        setGuide("All five positions are captured. Review them before submitting.");
-      } else {
-        setStepIndex(next);
-        setStableFrames(0);
-        setGuide(`${step.title} captured. ${STEPS[next].help}`);
+      if (!blob) {
+        captureInFlightRef.current = false;
+        setGuide("The camera could not capture the photo. Please try again.");
+        return;
       }
+      const photo = { file: new File([blob], "front-facing.jpg", { type: "image/jpeg" }), previewUrl: URL.createObjectURL(blob) };
+      if (capturedRef.current) URL.revokeObjectURL(capturedRef.current.previewUrl);
+      capturedRef.current = photo;
+      setCapture(photo);
+      stopCamera();
+      setPhase("preview");
+      setGuide("Review your front-facing photograph. Retake it if it is unclear.");
     }, "image/jpeg", 0.9);
+  };
+
+  const retake = () => {
+    if (capturedRef.current) URL.revokeObjectURL(capturedRef.current.previewUrl);
+    capturedRef.current = null;
+    setCapture(null);
+    setConsent(false);
+    consentAcceptedRef.current = false;
+    setConsentError("");
+    setPhase("idle");
+    void beginEnrollment();
   };
 
   const cancel = () => {
     stopCamera();
-    Object.values(capturedRef.current).forEach((capture) => capture && URL.revokeObjectURL(capture.previewUrl));
-    capturedRef.current = {};
-    setCaptures({}); setConsent(false); setPhase("idle"); setCameraError(""); setStepIndex(0);
-    setGuide("Enrollment cancelled. Your captures have not been submitted.");
+    if (capturedRef.current) URL.revokeObjectURL(capturedRef.current.previewUrl);
+    capturedRef.current = null;
+    setCapture(null);
+    setConsent(false);
+    consentAcceptedRef.current = false;
+    setConsentError("");
+    setPhase("idle");
+    setCaptureReady(false);
+    setCameraError("");
+    setGuide("Enrollment cancelled. Your photograph has not been submitted.");
   };
 
   const submit = async () => {
-    if (busy || !consent || STEPS.some((step) => !captures[step.id])) return;
+    if (busy) return;
+    if (!consentAcceptedRef.current) {
+      setConsentError("Please accept the face enrollment notice before submitting.");
+      return;
+    }
+    const currentCapture = capturedRef.current;
+    if (!currentCapture) {
+      toast.error("Capture one clear front-facing photograph before submitting.");
+      return;
+    }
     setBusy(true);
     const form = new FormData();
-    form.append("consent", "true");
-    STEPS.forEach((step) => form.append(step.id, captures[step.id]!.file));
+    form.append("consent", String(consentAcceptedRef.current));
+    form.append("capture", currentCapture.file, currentCapture.file.name);
     try {
-      const response = await api.post("/api/hrms/me/face-enrollments", form, { headers: { "Cache-Control": "no-store" } });
+      const response = await api.post("/api/hrms/me/face-enrollments", form, { headers: { ...FACE_ENROLLMENT_FORM_HEADERS, "Cache-Control": "no-store" } });
       toast.success(response.data.message || "Face enrollment submitted.");
       cancel();
       await load();
     } catch (error) {
       const message = (error as { response?: { data?: { error?: string | { message?: string } } } }).response?.data?.error;
-      toast.error(typeof message === "string" ? message : message?.message || "Enrollment could not be submitted. Your captures are still available to retry.");
+      toast.error(typeof message === "string" ? message : message?.message || "Enrollment could not be submitted. Your photograph is still available to retry.");
     } finally { setBusy(false); }
   };
 
@@ -288,15 +326,16 @@ export default function FaceEnrollmentWizard({ profilePhotoUrl }: { profilePhoto
   };
 
   const latest = items[0];
+  const approvedCheckLabels = latest ? manuallyApprovedCheckLabels(latest.status, latest.verificationStatus, latest.livenessStatus) : null;
   const canStart = !latest || ["REJECTED", "REVOKED", "RE_ENROLLMENT_REQUIRED"].includes(latest.status);
-  const currentStep = STEPS[stepIndex];
 
   return <section className="space-y-4 rounded-xl border bg-white p-5 shadow-sm">
     <div><p className="text-xs font-semibold uppercase tracking-[.14em] text-[#9a7547]">Face enrollment</p><h2 className="mt-1 text-xl font-semibold">Attendance identity setup</h2><p className="mt-1 text-sm text-slate-600">This setup prepares your face enrollment for review. It does not record attendance.</p></div>
-    {latest && phase === "idle" && <div className="rounded-lg border bg-slate-50 p-4"><p className="font-medium">Status: {statusLabel(latest.status)}</p><p className="mt-1 text-sm text-slate-600">Identity check: {statusLabel(latest.verificationStatus)} · Liveness check: {statusLabel(latest.livenessStatus)}</p>{latest.status === "PENDING_VERIFICATION" && (latest.verificationStatus === "FAILED" || latest.livenessStatus === "FAILED" ? <p className="mt-2 text-sm text-amber-800">One or more verification checks did not pass. Your enrollment is not approved; contact a Super Admin.</p> : <p className="mt-2 text-sm text-amber-800">A face matching and live-person provider has not been configured. Your enrollment is not approved.</p>)}{latest.status === "PENDING_APPROVAL" && !manualReviewEnabled && <p className="mt-2 text-sm text-amber-800">The server has not enabled manual review. Approval remains blocked until a verification provider is configured.</p>}{latest.rejectionReason && <p className="mt-2 text-sm">Reason: {latest.rejectionReason}</p>}{latest.revocationReason && <p className="mt-2 text-sm">Reason: {latest.revocationReason}</p>}{latest.reenrollmentRequestedAt && <p className="mt-2 text-sm text-blue-800">Your re-enrollment request is awaiting Super Admin review.</p>}{latest.status === "APPROVED" && !latest.reenrollmentRequestedAt && <button disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm disabled:opacity-50" onClick={() => void requestReenrollment(latest.id)}>Request re-enrollment</button>}</div>}
-    {phase === "idle" && <div className="space-y-3"><p className="text-sm text-slate-600">We will guide you through five camera positions. Good lighting and a clear view of your face help the capture. Your captures are encrypted before private upload and will not be available offline.</p>{blockReason && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{blockReason}</div>}{cameraError && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{cameraError}</div>}{canStart && !blockReason && <button disabled={busy} className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50" onClick={() => void beginEnrollment()}>Start enrollment</button>}{!canStart && latest?.status !== "APPROVED" && <p className="text-sm text-slate-500">Your current enrollment needs review before you can submit another one.</p>}</div>}
-    {phase === "camera" && <div className="space-y-3"><div className="relative overflow-hidden rounded-xl bg-slate-950"><video ref={videoRef} className="aspect-[3/4] w-full object-cover sm:aspect-video" playsInline muted aria-label="Camera preview"/><div className="pointer-events-none absolute inset-[12%] rounded-[45%] border-4 border-white/80 shadow-[0_0_0_999px_rgba(0,0,0,.22)]"/><div className="absolute inset-x-3 top-3 flex justify-between text-xs font-semibold text-white"><span>{currentStep.title}</span><span>{stepIndex + 1} / {STEPS.length}</span></div></div><p aria-live="polite" className="min-h-12 text-center text-sm font-medium">{guide}</p><div className="h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#9a7547] transition-all" style={{ width: `${(stepIndex / STEPS.length) * 100 + stableFrames / STEPS.length}%` }}/></div><button className="w-full rounded-lg border px-4 py-2" onClick={cancel}>Cancel enrollment</button></div>}
-    {phase === "review" && <div className="space-y-4"><p className="text-sm text-slate-600">Review your profile photo and the five captures. If anything looks unclear, retake the enrollment.</p><div className="grid grid-cols-2 gap-3 sm:grid-cols-3"><figure className="space-y-1"><img src={profilePhotoUrl || "/icons/employee-192.png"} alt="Your registered employee profile photo" className="aspect-square w-full rounded-lg bg-slate-100 object-cover"/><figcaption className="text-xs text-slate-600">Profile photo reference</figcaption></figure>{STEPS.map((step) => <figure key={step.id} className="space-y-1"><img src={captures[step.id]?.previewUrl} alt={`Face capture: ${step.title}`} className="aspect-square w-full rounded-lg bg-slate-100 object-cover"/><figcaption className="text-xs text-slate-600">{step.title} · Captured</figcaption></figure>)}</div><label className="flex gap-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-1 h-4 w-4"/><span>I consent to use my existing employee profile photo and these five face images to prepare enrollment for future attendance identity checks. Captures are encrypted at rest, visible only to authorized Super Admin reviewers, and deleted after {retentionDays} days. I can ask HR to revoke my enrollment. Guided movement alone does not verify who I am or prove that I am a live person.</span></label><p className="text-xs text-slate-500">The system cannot approve enrollment from MediaPipe results. The server keeps it unapproved unless configured identity and liveness checks pass, or an explicitly enabled Super Admin manual review approves it.</p><div className="flex flex-col gap-2 sm:flex-row"><button disabled={!consent || busy} className="flex-1 rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50" onClick={() => void submit()}>{busy ? "Submitting…" : "Submit for review"}</button><button disabled={busy} className="rounded-lg border px-5 py-3" onClick={() => { cancel(); void beginEnrollment(); }}>Retake enrollment</button><button disabled={busy} className="rounded-lg border px-5 py-3" onClick={cancel}>Cancel</button></div></div>}
+    {latest && phase === "idle" && <div className="rounded-lg border bg-slate-50 p-4"><p className="font-medium">Status: {statusLabel(latest.status)}</p><p className="mt-1 text-sm text-slate-600">Identity check: {approvedCheckLabels?.identity || statusLabel(latest.verificationStatus)} · Liveness check: {approvedCheckLabels?.liveness || statusLabel(latest.livenessStatus)}</p>{latest.status === "PENDING_VERIFICATION" && (latest.verificationStatus === "FAILED" || latest.livenessStatus === "FAILED" ? <p className="mt-2 text-sm text-amber-800">A provider check did not pass. This enrollment is not approved{manualReviewEnabled ? " and is awaiting Super Admin review" : "; contact a Super Admin"}.</p> : manualReviewEnabled ? <p className="mt-2 text-sm text-amber-800">Automated checks are unavailable. This enrollment is awaiting Super Admin review and is not yet approved.</p> : <p className="mt-2 text-sm text-amber-800">A face matching and live-person provider has not been configured. Your enrollment is not approved.</p>)}{latest.status === "PENDING_APPROVAL" && !manualReviewEnabled && (latest.verificationStatus !== "PASSED" || latest.livenessStatus !== "PASSED") && <p className="mt-2 text-sm text-amber-800">The server has not enabled manual review. Approval remains blocked until the required provider checks pass.</p>}{latest.rejectionReason && <p className="mt-2 text-sm">Reason: {latest.rejectionReason}</p>}{latest.revocationReason && <p className="mt-2 text-sm">Reason: {latest.revocationReason}</p>}{latest.reenrollmentRequestedAt && <p className="mt-2 text-sm text-blue-800">Your re-enrollment request is awaiting Super Admin review.</p>}{latest.status === "APPROVED" && !latest.reenrollmentRequestedAt && <button disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm disabled:opacity-50" onClick={() => void requestReenrollment(latest.id)}>Request re-enrollment</button>}</div>}
+    {phase === "idle" && <div className="space-y-3"><p className="text-sm text-slate-600">Enrollment uses one clear, front-facing photograph. Keep your face inside the frame, face the light, and make sure only you are visible. Your photograph is encrypted before private upload and will not be available offline.</p>{blockReason && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{blockReason}</div>}{cameraError && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{cameraError}</div>}{canStart && !blockReason && <button disabled={busy} className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50" onClick={() => void beginEnrollment()}>Start enrollment</button>}{!canStart && latest?.status !== "APPROVED" && <p className="text-sm text-slate-500">Your current enrollment needs review before you can submit another one.</p>}</div>}
+    {phase === "camera" && <div className="space-y-3"><div className="relative overflow-hidden rounded-xl bg-slate-950"><video ref={videoRef} className="aspect-[3/4] w-full object-cover sm:aspect-video" playsInline muted aria-label="Camera preview"/><div className="pointer-events-none absolute inset-[12%] rounded-[45%] border-4 border-white/80 shadow-[0_0_0_999px_rgba(0,0,0,.22)]"/></div><p aria-live="polite" className="min-h-12 text-center text-sm font-medium">{guide}</p><div className="h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#9a7547] transition-all" style={{ width: `${stableFrames}%` }}/></div><button disabled={!captureReady} className="w-full rounded-lg bg-[#572b30] px-4 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40" onClick={() => void capturePhoto()}>Capture</button><button className="w-full rounded-lg border px-4 py-2" onClick={cancel}>Cancel enrollment</button></div>}
+    {phase === "preview" && capture && <div className="space-y-4"><p className="text-sm text-slate-600">Review your single front-facing photograph before continuing.</p><img src={capture.previewUrl} alt="Captured front-facing enrollment photograph" className="mx-auto max-h-[32rem] rounded-lg bg-slate-100 object-contain"/><div className="flex flex-col gap-2 sm:flex-row"><button disabled={busy} className="flex-1 rounded-lg border px-5 py-3" onClick={retake}>Retake</button><button className="flex-1 rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white" onClick={() => setPhase("consent")}>Continue</button><button disabled={busy} className="rounded-lg border px-5 py-3" onClick={cancel}>Cancel</button></div></div>}
+    {phase === "consent" && capture && <div className="space-y-4"><p className="text-sm text-slate-600">Review the photograph and accept the notice before submitting it for Super Admin review.</p><div className="grid gap-3 sm:grid-cols-2"><figure className="space-y-1"><img src={profilePhotoUrl || "/icons/employee-192.png"} alt="Your registered employee profile photo" className="aspect-square w-full rounded-lg bg-slate-100 object-cover"/><figcaption className="text-xs text-slate-600">Current profile photo reference</figcaption></figure><figure className="space-y-1"><img src={capture.previewUrl} alt="Captured front-facing enrollment photograph" className="aspect-square w-full rounded-lg bg-slate-100 object-cover"/><figcaption className="text-xs text-slate-600">Single front-facing enrollment photograph</figcaption></figure></div><label className="flex gap-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950"><input type="checkbox" checked={consent} onChange={(event) => { consentAcceptedRef.current = event.target.checked; setConsent(event.target.checked); setConsentError(""); }} className="mt-1 h-4 w-4"/><span>I consent to use my existing employee profile photo and this face photograph to prepare enrollment for future attendance identity checks. The photograph is encrypted at rest, visible only to authorized Super Admin reviewers, and deleted after {retentionDays} days. I can ask HR to revoke my enrollment. Face matching does not prove that I am a live person.</span></label>{consentError && <p role="alert" className="text-sm text-red-700">{consentError}</p>}<p className="text-xs text-slate-500">MediaPipe guidance does not approve enrollment. The server keeps this enrollment unapproved unless configured identity and liveness checks pass, or an explicitly enabled Super Admin manual review approves it.</p><div className="flex flex-col gap-2 sm:flex-row"><button disabled={busy} className="flex-1 rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50" onClick={() => void submit()}>{busy ? "Submitting…" : "Submit for review"}</button><button disabled={busy} className="rounded-lg border px-5 py-3" onClick={() => setPhase("preview")}>Back</button><button disabled={busy} className="rounded-lg border px-5 py-3" onClick={retake}>Retake</button><button disabled={busy} className="rounded-lg border px-5 py-3" onClick={cancel}>Cancel</button></div></div>}
     <details className="rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium">Enrollment history</summary>{items.length ? <ul className="mt-3 space-y-2">{items.map((item) => <li key={item.id} className="border-t pt-2 text-sm"><span className="font-medium">{statusLabel(item.status)}</span>{item.submittedAt && <span className="ml-2 text-slate-500">{new Date(item.submittedAt).toLocaleString()}</span>}{item.audit.map((event, index) => <p key={`${event.action}-${index}`} className="text-xs text-slate-500">{statusLabel(event.action)} · {new Date(event.createdAt).toLocaleString()}{event.reason ? ` · ${event.reason}` : ""}</p>)}</li>)}</ul> : <p className="mt-2 text-sm text-slate-500">No enrollment history yet.</p>}</details>
   </section>;
 }

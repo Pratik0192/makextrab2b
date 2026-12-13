@@ -1,11 +1,13 @@
 import { AttendanceEventType, AttendanceExceptionType, AttendanceEvidenceType, AttendanceVerificationStatus, FaceEnrollmentStatus } from "@/generated/prisma/client";
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getOwnActiveEmployee, isHrmsAuthFailure, requireHrmsSelfService } from "@/lib/hrms/permissions";
-import { attendanceDateValue, getSFaceCosineThreshold, lateMinutesAt } from "@/lib/hrms/attendance-policy";
+import { attendanceDateValue, getAttendanceFaceUploadError, getSFaceCosineThreshold, lateMinutesAt, matchesVerifiedSFaceThreshold } from "@/lib/hrms/attendance-policy";
 import { compareFaces } from "@/lib/hrms/face-recognition";
 import { encryptBiometricBytes } from "@/lib/hrms/biometric-crypto";
 import { deleteEncryptedHrmsBiometricAsset, downloadPrivateHrmsDocument, uploadEncryptedHrmsBiometricAsset } from "@/lib/cloudinary";
+import { logAttendanceDiagnostic } from "@/lib/hrms/attendance-diagnostics";
 import sharp from "sharp";
 
 export const runtime = "nodejs";
@@ -33,29 +35,47 @@ async function recordFailure(employeeId: string, key: string | null, type: Atten
 
 function safeRecognitionReason(error: unknown) {
   const code = error instanceof Error ? error.message : "";
-  if (code.includes("FACE_NOT_FOUND")) return code;
-  if (code.includes("MULTIPLE_FACES")) return code;
-  if (code.includes("IMAGE_")) return code;
-  return "MODEL_UNAVAILABLE";
+  return /^(REFERENCE_|LIVE_)?(FACE_NOT_FOUND|MULTIPLE_FACES|IMAGE_SIZE_INVALID|IMAGE_FORMAT_INVALID|YUNET_MODEL_UNAVAILABLE|SFACE_MODEL_UNAVAILABLE|YUNET_INFERENCE_FAILED|SFACE_INFERENCE_FAILED|UNEXPECTED_SFACE_OUTPUT)$/.test(code)
+    ? code
+    : "RECOGNITION_PIPELINE_FAILED";
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ action: string }> }) {
+  const requestId = randomUUID();
   const auth = await requireHrmsSelfService(request);
-  if (isHrmsAuthFailure(auth)) return auth;
+  if (isHrmsAuthFailure(auth)) {
+    logAttendanceDiagnostic("ATTENDANCE_AUTHENTICATION_FAILED", { requestId }, "AUTHORIZATION_FAILED", "error");
+    return auth;
+  }
   const employeeLink = await getOwnActiveEmployee(auth);
-  if (!employeeLink) return NextResponse.json({ error: "No active employee profile is linked to this account." }, { status: 404, headers });
+  if (!employeeLink) {
+    logAttendanceDiagnostic("ATTENDANCE_EMPLOYEE_RESOLUTION_FAILED", { requestId }, "ACTIVE_EMPLOYEE_NOT_FOUND", "error");
+    return NextResponse.json({ error: "No active employee profile is linked to this account." }, { status: 404, headers });
+  }
   const now = new Date();
   const date = attendanceDateValue(now);
   const { action } = await context.params;
   if (action !== "check-in" && action !== "check-out") return NextResponse.json({ error: "Unknown attendance action." }, { status: 404, headers });
+  const diagnosticContext = { action, requestId };
+  logAttendanceDiagnostic("ATTENDANCE_VERIFY_START", diagnosticContext);
+  logAttendanceDiagnostic("ATTENDANCE_EMPLOYEE_RESOLVED", diagnosticContext);
 
   const form = await request.formData().catch(() => null);
-  const face = form?.get("faceImage"), background = form?.get("backgroundImage"), keyValue = form?.get("idempotencyKey");
+  if (!form) logAttendanceDiagnostic("ATTENDANCE_MULTIPART_PARSE_FAILED", diagnosticContext, "MULTIPART_PARSE_FAILED", "error");
+  const faceValues = form?.getAll("faceImage") ?? [];
+  const face = faceValues.length === 1 ? faceValues[0] : null;
+  const faceFile = face instanceof File ? face : null;
+  const keyValue = form?.get("idempotencyKey");
   const key = typeof keyValue === "string" && /^[0-9a-f-]{36}$/i.test(keyValue) ? keyValue : null;
-  if (!(face instanceof File) || !(background instanceof File) || face.size < 16 || background.size < 16 || face.size > maxImage || background.size > maxImage || !["image/jpeg", "image/png", "image/webp"].includes(face.type) || !["image/jpeg", "image/png", "image/webp"].includes(background.type) || !key) {
-    await recordFailure(employeeLink.id, key, AttendanceExceptionType.CAMERA_CAPTURE_FAILURE, AttendanceEventType.CAMERA_CAPTURE_FAILED, "Submit a valid face image, separate background image, and request identifier.").catch(() => undefined);
-    return NextResponse.json({ error: "Take a new face photo and background photo, then try again." }, { status: 400, headers });
+  const faceError = getAttendanceFaceUploadError(faceFile, maxImage);
+  if (!faceFile || faceError || !key) {
+    const imageCode = !faceFile ? faceValues.length ? "FACE_IMAGE_INVALID" : "FACE_IMAGE_MISSING" : faceFile.size < 16 ? "FACE_IMAGE_EMPTY" : faceFile.size > maxImage ? "FACE_IMAGE_TOO_LARGE" : !["image/jpeg", "image/png", "image/webp"].includes(faceFile.type) ? "FACE_IMAGE_TYPE_UNSUPPORTED" : null;
+    const code = imageCode || "IDEMPOTENCY_KEY_INVALID";
+    logAttendanceDiagnostic("ATTENDANCE_IMAGE_VALIDATION_FAILED", diagnosticContext, code, "error");
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.CAMERA_CAPTURE_FAILURE, AttendanceEventType.CAMERA_CAPTURE_FAILED, "Submit a valid face image and request identifier.").catch(() => undefined);
+    return NextResponse.json({ error: faceError || "The attendance request is incomplete. Please try again." }, { status: 400, headers });
   }
+  logAttendanceDiagnostic("ATTENDANCE_IMAGE_VALIDATED", diagnosticContext);
   const prior = await prisma.attendanceEvent.findUnique({ where: { employeeId_idempotencyKey: { employeeId: employeeLink.id, idempotencyKey: key } }, include: { attendance: true } });
   if (prior) {
     if (prior.eventType === AttendanceEventType.CHECK_IN_SUCCESS || prior.eventType === AttendanceEventType.CHECK_OUT_SUCCESS) return NextResponse.json({ item: prior.attendance, replayed: true }, { headers });
@@ -64,14 +84,30 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
 
   const employee = await prisma.employee.findUnique({ where: { id: employeeLink.id }, select: { profilePhotoDocumentId: true, profilePhotoDocument: { select: { providerFileId: true, fileName: true, mimeType: true, type: true } }, faceEnrollments: { where: { status: FaceEnrollmentStatus.APPROVED, activeEmployeeEnrollmentId: employeeLink.id }, select: { approvedProfilePhotoDocumentId: true }, take: 1 } } });
   if (!employee?.profilePhotoDocumentId || !employee.profilePhotoDocument || employee.profilePhotoDocument.type !== "PROFILE_PHOTO" || employee.faceEnrollments[0]?.approvedProfilePhotoDocumentId !== employee.profilePhotoDocumentId) {
+    logAttendanceDiagnostic("ATTENDANCE_REFERENCE_VALIDATION_FAILED", diagnosticContext, "APPROVED_CURRENT_REFERENCE_NOT_FOUND", "error");
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.MISSING_PROFILE_PHOTO, AttendanceEventType.ATTENDANCE_EXCEPTION, "Current profile photo is missing or has not been approved for attendance reference.").catch(() => undefined);
     return NextResponse.json({ error: "Your attendance photo is not ready. Please contact a Super Admin." }, { status: 409, headers });
   }
+  logAttendanceDiagnostic("ATTENDANCE_REFERENCE_VALIDATED", diagnosticContext);
   const threshold = getSFaceCosineThreshold(process.env.HRMS_SFACE_COSINE_THRESHOLD);
   if (threshold === null) {
+    logAttendanceDiagnostic("ATTENDANCE_CONFIGURATION_FAILED", diagnosticContext, "INVALID_MATCH_CONFIGURATION", "error");
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.INVALID_MATCH_CONFIGURATION, AttendanceEventType.ATTENDANCE_EXCEPTION, "INVALID_MATCH_CONFIGURATION").catch(() => undefined);
     return NextResponse.json({ error: "Attendance verification is temporarily unavailable. Please contact a Super Admin." }, { status: 503, headers });
   }
+  let activeCalibration = null;
+  try {
+    activeCalibration = await prisma.faceCalibrationSession.findFirst({ where: { status: "ACTIVE" }, orderBy: { configurationVerifiedAt: "desc" }, select: { approvedThreshold: true } });
+  } catch {
+    logAttendanceDiagnostic("ATTENDANCE_CALIBRATION_CONFIGURATION_UNAVAILABLE", diagnosticContext, "INVALID_MATCH_CONFIGURATION", "error");
+    return NextResponse.json({ error: "Attendance verification is temporarily unavailable. Please contact a Super Admin." }, { status: 503, headers });
+  }
+  if (!matchesVerifiedSFaceThreshold(process.env.HRMS_SFACE_COSINE_THRESHOLD, activeCalibration?.approvedThreshold)) {
+    logAttendanceDiagnostic("ATTENDANCE_CALIBRATION_CONFIGURATION_FAILED", diagnosticContext, "INVALID_MATCH_CONFIGURATION", "error");
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.INVALID_MATCH_CONFIGURATION, AttendanceEventType.ATTENDANCE_EXCEPTION, "INVALID_MATCH_CONFIGURATION").catch(() => undefined);
+    return NextResponse.json({ error: "Attendance verification is temporarily unavailable. Please contact a Super Admin." }, { status: 503, headers });
+  }
+  logAttendanceDiagnostic("ATTENDANCE_CONFIGURATION_VALIDATED", diagnosticContext);
 
   const existing = await prisma.dailyAttendance.findUnique({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: date } } });
   if (action === "check-in" && existing) {
@@ -83,39 +119,56 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     return NextResponse.json({ error: existing?.checkOutAt ? "You already checked out today." : "A successful check-in is required before check-out." }, { status: 409, headers });
   }
 
-  let score: number, durationMs = 0, reference: Buffer;
+  let reference: Buffer;
   try {
+    logAttendanceDiagnostic("ATTENDANCE_REFERENCE_DOWNLOAD_STARTED", diagnosticContext);
     reference = await downloadPrivateHrmsDocument(employee.profilePhotoDocument.providerFileId, employee.profilePhotoDocument.fileName.split(".").pop() || "jpg");
-    const result = await compareFaces(reference, Buffer.from(await face.arrayBuffer()));
+    logAttendanceDiagnostic("ATTENDANCE_REFERENCE_LOADED", diagnosticContext);
+  } catch {
+    logAttendanceDiagnostic("ATTENDANCE_REFERENCE_DOWNLOAD_FAILED", diagnosticContext, "PRIVATE_REFERENCE_UNAVAILABLE", "error");
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.STORAGE_FAILURE, AttendanceEventType.ATTENDANCE_EXCEPTION, "PRIVATE_REFERENCE_UNAVAILABLE", undefined, threshold).catch(() => undefined);
+    return NextResponse.json({ error: "Attendance verification is temporarily unavailable. Please contact a Super Admin." }, { status: 503, headers });
+  }
+
+  let score: number, durationMs = 0;
+  try {
+    logAttendanceDiagnostic("ATTENDANCE_FACE_RECOGNITION_STARTED", diagnosticContext);
+    const result = await compareFaces(reference, Buffer.from(await faceFile.arrayBuffer()), requestId);
     score = result.score; durationMs = result.durationMs;
   } catch (error) {
     const reason = safeRecognitionReason(error);
-    const referenceIssue = reason.startsWith("REFERENCE_") && !reason.endsWith("MODEL_UNAVAILABLE");
-    const modelIssue = reason.includes("MODEL_UNAVAILABLE");
+    logAttendanceDiagnostic("ATTENDANCE_RECOGNITION_FAILED", diagnosticContext, reason, "error");
+    const referenceIssue = reason.startsWith("REFERENCE_") && !reason.endsWith("MODEL_UNAVAILABLE") && !reason.endsWith("INFERENCE_FAILED");
+    const modelIssue = reason.includes("MODEL_UNAVAILABLE") || reason.includes("INFERENCE_FAILED") || reason === "UNEXPECTED_SFACE_OUTPUT" || reason === "RECOGNITION_PIPELINE_FAILED";
     const type = modelIssue ? AttendanceExceptionType.MODEL_UNAVAILABLE : referenceIssue ? AttendanceExceptionType.INVALID_PROFILE_PHOTO : AttendanceExceptionType.CAMERA_CAPTURE_FAILURE;
     await recordFailure(employeeLink.id, key, type, AttendanceEventType.ATTENDANCE_EXCEPTION, reason, undefined, threshold).catch(() => undefined);
-    return NextResponse.json({ error: modelIssue ? "Attendance verification is temporarily unavailable. Please contact a Super Admin." : referenceIssue ? "Your attendance profile photo is not suitable. Please contact a Super Admin." : "We could not verify one clear face. Improve lighting and try again." }, { status: modelIssue || referenceIssue ? 503 : 422, headers });
+    const imageError = reason.includes("IMAGE_");
+    const noFace = reason.includes("FACE_NOT_FOUND");
+    const multipleFaces = reason.includes("MULTIPLE_FACES");
+    const message = modelIssue ? "Attendance verification is temporarily unavailable. Please contact a Super Admin." : referenceIssue ? "Your attendance profile photo is not suitable. Please contact a Super Admin." : imageError ? "The captured photo could not be read. Capture a new JPG, PNG, or WEBP photo." : noFace ? "No face was found in the photo. Improve lighting and capture again." : multipleFaces ? "More than one face was found. Make sure only you are in the photo and try again." : "Face verification could not complete. Capture a clear face photo and try again.";
+    return NextResponse.json({ error: message }, { status: modelIssue || referenceIssue ? 503 : 422, headers });
   }
   const passed = Number.isFinite(score) && score >= threshold;
   if (!passed) {
+    logAttendanceDiagnostic("ATTENDANCE_FACE_MISMATCH", diagnosticContext, "FACE_MISMATCH", "error");
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.FACE_VERIFICATION_FAILURE, AttendanceEventType.FACE_VERIFICATION_FAILED, "FACE_MISMATCH", score, threshold, durationMs).catch(() => undefined);
     return NextResponse.json({ error: "Face verification did not match. Please try again with clear lighting." }, { status: 422, headers });
   }
 
   const uploaded: string[] = [];
   try {
-    const [faceBytes, backgroundBytes] = await Promise.all([normalizeEvidence(face), normalizeEvidence(background)]);
+    logAttendanceDiagnostic("ATTENDANCE_EVIDENCE_STORAGE_STARTED", diagnosticContext);
+    const faceBytes = await normalizeEvidence(faceFile);
     const faceAsset = await uploadEncryptedHrmsBiometricAsset(encryptBiometricBytes(faceBytes));
     uploaded.push(faceAsset);
-    const backgroundAsset = await uploadEncryptedHrmsBiometricAsset(encryptBiometricBytes(backgroundBytes));
-    uploaded.push(backgroundAsset);
+    logAttendanceDiagnostic("ATTENDANCE_EVIDENCE_STORED", diagnosticContext);
     const item = await prisma.$transaction(async (tx) => {
       if (attendanceDateValue(new Date()).getTime() !== date.getTime()) throw new AttendanceError("The attendance day changed during verification. Please retry.", 409);
       if (action === "check-in") {
         const attendance = await tx.dailyAttendance.create({ data: { employeeId: employeeLink.id, attendanceDate: date, checkInAt: now, lateMinutes: lateMinutesAt(now), status: lateMinutesAt(now) > 0 ? "LATE" : "PRESENT", checkInVerificationStatus: AttendanceVerificationStatus.PASSED } });
         const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventType: AttendanceEventType.CHECK_IN_SUCCESS, occurredAt: now, idempotencyKey: key } });
         await tx.attendanceVerificationAttempt.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, status: AttendanceVerificationStatus.PASSED, score, threshold, durationMs } });
-        await tx.attendanceEvidence.createMany({ data: [{ employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_IN_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length }, { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_IN_BACKGROUND, providerFileId: backgroundAsset, mimeType: "application/octet-stream", bytes: backgroundBytes.length }] });
+        await tx.attendanceEvidence.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_IN_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length } });
         return attendance;
       }
       const changed = await tx.dailyAttendance.updateMany({ where: { employeeId: employeeLink.id, attendanceDate: date, checkInAt: { not: null }, checkOutAt: null }, data: { checkOutAt: now, checkOutVerificationStatus: AttendanceVerificationStatus.PASSED } });
@@ -123,15 +176,16 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       const updated = await tx.dailyAttendance.findUniqueOrThrow({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: date } } });
       const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventType: AttendanceEventType.CHECK_OUT_SUCCESS, occurredAt: now, idempotencyKey: key } });
       await tx.attendanceVerificationAttempt.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventId: event.id, status: AttendanceVerificationStatus.PASSED, score, threshold, durationMs } });
-      await tx.attendanceEvidence.createMany({ data: [{ employeeId: employeeLink.id, attendanceId: updated.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_OUT_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length }, { employeeId: employeeLink.id, attendanceId: updated.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_OUT_BACKGROUND, providerFileId: backgroundAsset, mimeType: "application/octet-stream", bytes: backgroundBytes.length }] });
+      await tx.attendanceEvidence.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_OUT_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length } });
       return updated;
     }, { isolationLevel: "Serializable" });
+    logAttendanceDiagnostic("ATTENDANCE_RECORDED", diagnosticContext);
     return NextResponse.json({ item }, { headers });
   } catch (error) {
     await Promise.all(uploaded.map((asset) => deleteEncryptedHrmsBiometricAsset(asset).catch(() => undefined)));
     if (error instanceof AttendanceError) return NextResponse.json({ error: error.message }, { status: error.status, headers });
     if (typeof error === "object" && error !== null && "code" in error && (error.code === "P2002" || error.code === "P2034")) return NextResponse.json({ error: "This attendance action was already recorded. Refresh your attendance status." }, { status: 409, headers });
-    console.error("HRMS attendance operation failed", error instanceof Error ? error.message : "unexpected error");
+    logAttendanceDiagnostic("ATTENDANCE_RECORDING_FAILED", diagnosticContext, "EVIDENCE_STORAGE_OR_DATABASE_FAILURE", "error");
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.STORAGE_FAILURE, AttendanceEventType.ATTENDANCE_EXCEPTION, "ATTENDANCE_STORAGE_OR_DATABASE_FAILURE").catch(() => undefined);
     return NextResponse.json({ error: "Attendance could not be saved. Please try again or contact a Super Admin." }, { status: 500, headers });
   }

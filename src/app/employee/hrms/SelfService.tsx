@@ -5,6 +5,7 @@ import api from "@/lib/axios";
 import { toast } from "sonner";
 import FaceEnrollmentWizard from "@/app/employee/hrms/FaceEnrollmentWizard";
 import AttendanceCapture from "@/app/employee/hrms/AttendanceCapture";
+import FaceCalibrationConsent from "@/app/employee/hrms/FaceCalibrationConsent";
 
 type SelfProfile = {
   employeeCode: string; firstName: string; lastName: string; status: string; profilePhotoUrl: string | null;
@@ -34,6 +35,7 @@ export default function SelfService() {
     </section>
     <FaceEnrollmentWizard profilePhotoUrl={item!.profilePhotoUrl}/>
     <AttendanceCapture />
+    <FaceCalibrationConsent />
     <section className="rounded-xl border bg-white p-5"><h2 className="font-semibold">My documents</h2><ul className="mt-3 divide-y">{item!.documents.map((document) => <li key={document.id} className="flex justify-between py-2 text-sm"><span>{document.type} · {document.fileName}</span><a className="text-[#7f303a] underline" href={`/api/hrms/documents/${document.id}/content`}>Download privately</a></li>)}</ul>{!item!.documents.length && <p className="mt-2 text-sm text-slate-500">No documents are available.</p>}</section>
     <section className="rounded-xl border bg-white p-5"><h2 className="font-semibold">Employment history</h2><ul className="mt-3 divide-y">{item!.history.map((history, index) => <li key={`${history.effectiveDate}-${index}`} className="py-2 text-sm">{history.changeType} · {new Date(history.effectiveDate).toLocaleDateString()} · {history.previousDepartment || "—"} → {history.newDepartment || "—"} · {history.previousDesignation || "—"} → {history.newDesignation || "—"}</li>)}</ul>{!item!.history.length && <p className="mt-2 text-sm text-slate-500">No changes have been recorded.</p>}</section>
     <button className="rounded border px-3 py-2 text-sm" onClick={() => toast.message("Contact a Super Admin to update employee details.")}>Request a profile update</button>

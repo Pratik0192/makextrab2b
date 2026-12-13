@@ -1,4 +1,4 @@
-const CACHE_NAME = "makextra-employee-static-v1";
+const CACHE_NAME = "makextra-employee-static-v2";
 const STATIC_PATHS = ["/manifest.webmanifest", "/offline.html", "/icons/employee-192.png", "/icons/employee-512.png"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_PATHS)).then(() => self.skipWaiting()));
@@ -12,7 +12,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.includes("face-enrollments") || url.pathname.includes("/documents/") || url.pathname.includes("/content")) return;
-  const isStatic = url.pathname.startsWith("/_next/static/") || STATIC_PATHS.includes(url.pathname);
+  const isStatic = url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/employee/hrms/mediapipe/1.4.0/") || STATIC_PATHS.includes(url.pathname);
   if (isStatic) {
     event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then((response) => {
       if (response.ok && response.type === "basic") void caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
