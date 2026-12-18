@@ -13,24 +13,24 @@ function modelPath(file: string) {
   return path.join(root, file);
 }
 
-type InferencePurpose = "REFERENCE" | "LIVE" | "CALIBRATION";
-const purposePrefix = (purpose: InferencePurpose) => purpose === "CALIBRATION" ? "CALIBRATION" : "ATTENDANCE";
-async function createSession(model: "YUNET" | "SFACE", file: string, requestId?: string, purpose: InferencePurpose = "LIVE") {
-  logAttendanceDiagnostic(`${purposePrefix(purpose)}_${model}_INITIALIZATION_STARTED`, { requestId });
+type InferencePurpose = "REFERENCE" | "LIVE";
+const diagnosticEvent = (purpose: InferencePurpose, event: string) => `ATTENDANCE_${purpose}_${event}`;
+async function createSession(model: "YUNET" | "SFACE", file: string, requestId?: string) {
+  logAttendanceDiagnostic(`ATTENDANCE_${model}_INITIALIZATION_STARTED`, { requestId });
   try {
     const session = await InferenceSession.create(modelPath(file), { executionProviders: ["cpu"], logSeverityLevel: 3 });
-    logAttendanceDiagnostic(`${purposePrefix(purpose)}_${model}_INITIALIZED`, { requestId });
+    logAttendanceDiagnostic(`ATTENDANCE_${model}_INITIALIZED`, { requestId });
     return session;
   } catch {
-    logAttendanceDiagnostic(`${purposePrefix(purpose)}_${model}_INITIALIZATION_FAILED`, { requestId }, `${model}_MODEL_INIT_FAILED`, "error");
+    logAttendanceDiagnostic(`ATTENDANCE_${model}_INITIALIZATION_FAILED`, { requestId }, `${model}_MODEL_INIT_FAILED`, "error");
     throw new Error(`${model}_MODEL_UNAVAILABLE`);
   }
 }
 
-function sessions(requestId?: string, purpose: InferencePurpose = "LIVE") {
+function sessions(requestId?: string) {
   if (!sessionsPromise) sessionsPromise = Promise.all([
-    createSession("YUNET", "face_detection_yunet_2023mar.onnx", requestId, purpose),
-    createSession("SFACE", "face_recognition_sface_2021dec.onnx", requestId, purpose),
+    createSession("YUNET", "face_detection_yunet_2023mar.onnx", requestId),
+    createSession("SFACE", "face_recognition_sface_2021dec.onnx", requestId),
   ]).then(([detector, recognizer]) => ({ detector, recognizer })).catch((error) => { sessionsPromise = undefined; throw error; });
   return sessionsPromise;
 }
@@ -86,8 +86,6 @@ function alignCrop(rgb: Buffer, width: number, height: number, points: number[][
   return output;
 }
 
-const diagnosticEvent = (purpose: InferencePurpose, event: string) => purpose === "CALIBRATION" ? `CALIBRATION_${event}` : `ATTENDANCE_${purpose}_${event}`;
-
 async function embedding(bytes: Buffer, purpose: InferencePurpose, requestId?: string) {
   logAttendanceDiagnostic(diagnosticEvent(purpose, "IMAGE_DECODE_STARTED"), { requestId });
   if (bytes.length < 8 || bytes.length > 2 * 1024 * 1024) throw new Error("IMAGE_SIZE_INVALID");
@@ -96,7 +94,7 @@ async function embedding(bytes: Buffer, purpose: InferencePurpose, requestId?: s
   catch { throw new Error("IMAGE_FORMAT_INVALID"); }
   if (decoded.info.channels !== 3 || decoded.info.width < 64 || decoded.info.height < 64) throw new Error("IMAGE_FORMAT_INVALID");
   logAttendanceDiagnostic(diagnosticEvent(purpose, "IMAGE_DECODED"), { requestId });
-  const { detector, recognizer } = await sessions(requestId, purpose);
+  const { detector, recognizer } = await sessions(requestId);
   const resized = await sharp(decoded.data, { raw: { width: decoded.info.width, height: decoded.info.height, channels: 3 } }).resize(640, 640, { fit: "fill" }).raw().toBuffer();
   const input = new Float32Array(3 * 640 * 640);
   for (let i = 0; i < 640 * 640; i++) { input[i] = resized[i * 3 + 2]; input[640 * 640 + i] = resized[i * 3 + 1]; input[2 * 640 * 640 + i] = resized[i * 3]; }
@@ -129,8 +127,7 @@ async function embedding(bytes: Buffer, purpose: InferencePurpose, requestId?: s
   return Float32Array.from(feature, Number);
 }
 
-export function compareFaceEmbeddings(a: Float32Array, b: Float32Array) {
-  if (a.length !== 128 || b.length !== 128 || [...a, ...b].some((value) => !Number.isFinite(value))) return Number.NaN;
+function cosine(a: Float32Array, b: Float32Array) {
   let dot = 0, na = 0, nb = 0;
   for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
   const denominator = Math.sqrt(na * nb);
@@ -144,12 +141,7 @@ export async function compareFaces(reference: Buffer, live: Buffer, requestId?: 
   if (referenceResult.status === "rejected") throw new Error(`REFERENCE_${referenceResult.reason instanceof Error ? referenceResult.reason.message : "MODEL_UNAVAILABLE"}`);
   if (liveResult.status === "rejected") throw new Error(`LIVE_${liveResult.reason instanceof Error ? liveResult.reason.message : "MODEL_UNAVAILABLE"}`);
   const referenceEmbedding = referenceResult.value, liveEmbedding = liveResult.value;
-  const score = compareFaceEmbeddings(referenceEmbedding, liveEmbedding);
+  const score = cosine(referenceEmbedding, liveEmbedding);
   logAttendanceDiagnostic("ATTENDANCE_SIMILARITY_CALCULATED", { requestId });
   return { score, durationMs: Math.round(performance.now() - started) };
-}
-
-/** Calibration calls the exact attendance decode/detect/align/SFace pipeline, without invoking attendance APIs. */
-export async function generateCalibrationFaceEmbedding(image: Buffer, requestId?: string): Promise<Float32Array> {
-  return embedding(image, "CALIBRATION", requestId);
 }

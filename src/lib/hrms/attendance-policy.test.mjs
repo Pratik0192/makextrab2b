@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import axios from "axios";
-import { lateMinutesAt, attendanceDateKey, getSFaceCosineThreshold, matchesVerifiedSFaceThreshold, passedSFaceThreshold, isValidAttendanceFaceUpload, getAttendanceFaceUploadError, ATTENDANCE_FORM_HEADERS } from "./attendance-policy.ts";
+import { lateMinutesAt, attendanceDateKey, getSFaceCosineThreshold, passedSFaceThreshold, isValidAttendanceFaceUpload, getAttendanceFaceUploadError, ATTENDANCE_FORM_HEADERS } from "./attendance-policy.ts";
 
 test("late-minute grace rule is in Asia/Kolkata", () => {
   for (const [time, expected] of [["10:55", 0], ["11:00", 0], ["11:15", 0], ["11:30", 0], ["11:31", 1], ["11:40", 10], ["12:00", 30]]) {
@@ -21,17 +21,13 @@ test("SFace threshold fails closed and enforces cosine range", () => {
   assert.equal(getSFaceCosineThreshold(undefined), null);
   assert.equal(getSFaceCosineThreshold(""), null);
   assert.equal(getSFaceCosineThreshold("95"), null);
+  assert.equal(getSFaceCosineThreshold("NaN"), null);
+  assert.equal(getSFaceCosineThreshold("Infinity"), null);
+  assert.equal(getSFaceCosineThreshold("-1"), -1);
+  assert.equal(getSFaceCosineThreshold("1"), 1);
   assert.equal(getSFaceCosineThreshold("0.5"), 0.5);
   assert.equal(passedSFaceThreshold(0.51, 0.5), true);
   assert.equal(passedSFaceThreshold(Number.NaN, 0.5), false);
-});
-
-test("attendance requires a running threshold that exactly matches an approved calibration", () => {
-  assert.equal(matchesVerifiedSFaceThreshold("0.42", 0.42), true);
-  assert.equal(matchesVerifiedSFaceThreshold("0.42", 0.41), false);
-  assert.equal(matchesVerifiedSFaceThreshold(undefined, 0.42), false);
-  assert.equal(matchesVerifiedSFaceThreshold("NaN", 0.42), false);
-  assert.equal(matchesVerifiedSFaceThreshold("0.42", null), false);
 });
 
 test("attendance accepts one valid face upload without a background image", () => {

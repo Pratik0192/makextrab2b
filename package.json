@@ -12,8 +12,7 @@
     "start": "next start",
     "startPm2": "pm2 start pm2.config.cjs --only Makextra --env production",
     "stopPm2": "pm2 stop pm2.config.cjs --only Makextra",
-    "restartPm2": "pm2 restart pm2.config.cjs --only Makextra",
-    "test:hrms-calibration": "node --experimental-strip-types --test src/lib/hrms/face-calibration.test.mjs"
+    "restartPm2": "pm2 restart pm2.config.cjs --only Makextra"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.4.0",

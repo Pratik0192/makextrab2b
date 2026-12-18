@@ -213,7 +213,7 @@ Prerequisites: active linked employee, current private `PROFILE_PHOTO`, camera-e
 
 ### Phase H — Chapter 6 attendance check-in/check-out
 
-This phase requires a current approved enrollment/profile-photo reference and a calibrated `HRMS_SFACE_COSINE_THRESHOLD`. If either is missing, mark the flow **Blocked**. Do not disable verification or choose an arbitrary threshold.
+This phase requires a current approved enrollment/profile-photo reference and an independently validated `HRMS_SFACE_COSINE_THRESHOLD`. If either is missing, mark the flow **Blocked**. Do not disable verification or choose an arbitrary threshold.
 
 Attendance is reachable from the employee shell’s **Attendance** section on `/employee/dashboard` or `/employee/hrms`. Server routes use the signed-in employee, YuNet/SFace model files, private evidence storage, and server-side verification. Client-side face guidance is not itself proof of identity or liveness.
 
@@ -258,7 +258,7 @@ Use a separate consenting test account/image and controlled non-production envir
 | Missing enrollment | Use a separate active employee without enrollment. | Server fails closed; no attendance event. |
 | Pending/rejected/revoked enrollment | Use a separate controlled test account with that state. | Server fails closed; no event. |
 | Changed profile photo | Replace the profile photo after enrollment approval, then attempt attendance. | Old photo snapshot is invalid; attendance must be blocked pending new enrollment/review. |
-| Threshold unset/invalid | In a disposable environment only, have the environment owner test unset/invalid `HRMS_SFACE_COSINE_THRESHOLD`, restart service, then attempt capture. | Fail closed with a safe server error; no match/event. Restore the approved configuration through normal deployment process. Do not run this against shared/live test data. |
+| Threshold unset/invalid | In a disposable environment only, have the environment owner test unset/invalid `HRMS_SFACE_COSINE_THRESHOLD`, restart service, then attempt capture. | Fail closed with a safe server error; no successful attendance record (security failure audit events may still be recorded). Keep the setting unset until the deployment owner has validated and approved it through the normal configuration process. Do not run this against shared/live test data. |
 | Model unavailable | In an isolated disposable environment, have an operator make model loading unavailable and attempt attendance. | Server reports a safe verification failure; no event. Restore models afterward. |
 | Storage failure | Use a controlled test storage outage/fault injection in an isolated environment. | No success is reported unless required evidence is safely stored; no inconsistent attendance/evidence state. Do not invalidate shared Cloudinary credentials to simulate this. |
 | Duplicate HTTP request | The UI creates a new idempotency key for each click. To test same-key replay, use an authorized non-production API harness with the identical employee/key/body twice. | Exactly one logical event; duplicate returns the existing/replay result or a safe conflict per API contract, without double-counting. Never replay another employee’s key. |

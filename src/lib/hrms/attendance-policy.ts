@@ -24,11 +24,6 @@ export function getSFaceCosineThreshold(value: string | undefined): number | nul
   return Number.isFinite(parsed) && parsed >= -1 && parsed <= 1 ? parsed : null;
 }
 
-export function matchesVerifiedSFaceThreshold(configuredValue: string | undefined, approvedThreshold: number | null | undefined): boolean {
-  const configured = getSFaceCosineThreshold(configuredValue);
-  return configured !== null && typeof approvedThreshold === "number" && Number.isFinite(approvedThreshold) && configured === approvedThreshold;
-}
-
 export function passedSFaceThreshold(score: number, threshold: number): boolean {
   return Number.isFinite(score) && score >= threshold;
 }

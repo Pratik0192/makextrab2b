@@ -78,7 +78,13 @@ export default function AttendanceCapture() {
       if (videoRef.current) { videoRef.current.srcObject = media; await videoRef.current.play(); }
       landmarkerRef.current = await createLocalFaceLandmarker();
       setLandmarkerReady(true); setPhase("camera"); setGuide("Look at the camera. Keep only your face in the frame and use good lighting.");
-    } catch (error) { await stopCamera(); setPhase("idle"); setError(error instanceof Error ? error.message : "Camera or face guidance could not start. Check camera permission and retry."); }
+    } catch (error) {
+      await stopCamera(); setPhase("idle");
+      const cameraError = error as DOMException;
+      setError(cameraError?.name === "NotAllowedError" || cameraError?.name === "PermissionDeniedError"
+        ? "Camera permission is blocked. Allow camera access in your browser or device settings, then try again."
+        : error instanceof Error ? error.message : "Camera or face guidance could not start. Check camera permission and retry.");
+    }
   }
 
   function clearCapturedFace() {

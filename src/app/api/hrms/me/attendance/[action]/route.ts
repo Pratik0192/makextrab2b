@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getOwnActiveEmployee, isHrmsAuthFailure, requireHrmsSelfService } from "@/lib/hrms/permissions";
-import { attendanceDateValue, getAttendanceFaceUploadError, getSFaceCosineThreshold, lateMinutesAt, matchesVerifiedSFaceThreshold } from "@/lib/hrms/attendance-policy";
+import { attendanceDateValue, getAttendanceFaceUploadError, getSFaceCosineThreshold, lateMinutesAt } from "@/lib/hrms/attendance-policy";
 import { compareFaces } from "@/lib/hrms/face-recognition";
 import { encryptBiometricBytes } from "@/lib/hrms/biometric-crypto";
 import { deleteEncryptedHrmsBiometricAsset, downloadPrivateHrmsDocument, uploadEncryptedHrmsBiometricAsset } from "@/lib/cloudinary";
@@ -82,30 +82,39 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     return NextResponse.json({ error: "This attendance request was already processed. Refresh your attendance status before trying again." }, { status: 409, headers });
   }
 
-  const employee = await prisma.employee.findUnique({ where: { id: employeeLink.id }, select: { profilePhotoDocumentId: true, profilePhotoDocument: { select: { providerFileId: true, fileName: true, mimeType: true, type: true } }, faceEnrollments: { where: { status: FaceEnrollmentStatus.APPROVED, activeEmployeeEnrollmentId: employeeLink.id }, select: { approvedProfilePhotoDocumentId: true }, take: 1 } } });
-  if (!employee?.profilePhotoDocumentId || !employee.profilePhotoDocument || employee.profilePhotoDocument.type !== "PROFILE_PHOTO" || employee.faceEnrollments[0]?.approvedProfilePhotoDocumentId !== employee.profilePhotoDocumentId) {
+  const employee = await prisma.employee.findUnique({ where: { id: employeeLink.id }, select: { profilePhotoDocumentId: true, profilePhotoDocument: { select: { providerFileId: true, fileName: true, mimeType: true, type: true } }, faceEnrollments: { select: { status: true, activeEmployeeEnrollmentId: true, approvedProfilePhotoDocumentId: true }, orderBy: { createdAt: "desc" }, take: 1 } } });
+  const enrollment = employee?.faceEnrollments[0];
+  if (!enrollment) {
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.MISSING_PROFILE_PHOTO, AttendanceEventType.ATTENDANCE_EXCEPTION, "FACE_ENROLLMENT_MISSING").catch(() => undefined);
+    return NextResponse.json({ error: "Please complete face enrollment first." }, { status: 409, headers });
+  }
+  if (enrollment.status === FaceEnrollmentStatus.IN_PROGRESS || enrollment.status === FaceEnrollmentStatus.PENDING_APPROVAL || enrollment.status === FaceEnrollmentStatus.PENDING_VERIFICATION) {
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.MISSING_PROFILE_PHOTO, AttendanceEventType.ATTENDANCE_EXCEPTION, "FACE_ENROLLMENT_PENDING").catch(() => undefined);
+    return NextResponse.json({ error: "Your face enrollment is awaiting Super Admin approval." }, { status: 409, headers });
+  }
+  if (enrollment.status === FaceEnrollmentStatus.REJECTED) {
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.MISSING_PROFILE_PHOTO, AttendanceEventType.ATTENDANCE_EXCEPTION, "FACE_ENROLLMENT_REJECTED").catch(() => undefined);
+    return NextResponse.json({ error: "Your face enrollment was rejected. Please contact the administrator." }, { status: 409, headers });
+  }
+  if (enrollment.status === FaceEnrollmentStatus.REVOKED) {
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.MISSING_PROFILE_PHOTO, AttendanceEventType.ATTENDANCE_EXCEPTION, "FACE_ENROLLMENT_REVOKED").catch(() => undefined);
+    return NextResponse.json({ error: "Your face enrollment is no longer active. Please complete face enrollment again." }, { status: 409, headers });
+  }
+  if (enrollment.status !== FaceEnrollmentStatus.APPROVED || enrollment.activeEmployeeEnrollmentId !== employeeLink.id) {
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.MISSING_PROFILE_PHOTO, AttendanceEventType.ATTENDANCE_EXCEPTION, "FACE_ENROLLMENT_NOT_APPROVED").catch(() => undefined);
+    return NextResponse.json({ error: "Please complete face enrollment first." }, { status: 409, headers });
+  }
+  if (!employee?.profilePhotoDocumentId || !employee.profilePhotoDocument || employee.profilePhotoDocument.type !== "PROFILE_PHOTO" || enrollment.approvedProfilePhotoDocumentId !== employee.profilePhotoDocumentId) {
     logAttendanceDiagnostic("ATTENDANCE_REFERENCE_VALIDATION_FAILED", diagnosticContext, "APPROVED_CURRENT_REFERENCE_NOT_FOUND", "error");
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.MISSING_PROFILE_PHOTO, AttendanceEventType.ATTENDANCE_EXCEPTION, "Current profile photo is missing or has not been approved for attendance reference.").catch(() => undefined);
-    return NextResponse.json({ error: "Your attendance photo is not ready. Please contact a Super Admin." }, { status: 409, headers });
+    return NextResponse.json({ error: "Face verification is temporarily unavailable. Please contact the administrator." }, { status: 503, headers });
   }
   logAttendanceDiagnostic("ATTENDANCE_REFERENCE_VALIDATED", diagnosticContext);
   const threshold = getSFaceCosineThreshold(process.env.HRMS_SFACE_COSINE_THRESHOLD);
   if (threshold === null) {
     logAttendanceDiagnostic("ATTENDANCE_CONFIGURATION_FAILED", diagnosticContext, "INVALID_MATCH_CONFIGURATION", "error");
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.INVALID_MATCH_CONFIGURATION, AttendanceEventType.ATTENDANCE_EXCEPTION, "INVALID_MATCH_CONFIGURATION").catch(() => undefined);
-    return NextResponse.json({ error: "Attendance verification is temporarily unavailable. Please contact a Super Admin." }, { status: 503, headers });
-  }
-  let activeCalibration = null;
-  try {
-    activeCalibration = await prisma.faceCalibrationSession.findFirst({ where: { status: "ACTIVE" }, orderBy: { configurationVerifiedAt: "desc" }, select: { approvedThreshold: true } });
-  } catch {
-    logAttendanceDiagnostic("ATTENDANCE_CALIBRATION_CONFIGURATION_UNAVAILABLE", diagnosticContext, "INVALID_MATCH_CONFIGURATION", "error");
-    return NextResponse.json({ error: "Attendance verification is temporarily unavailable. Please contact a Super Admin." }, { status: 503, headers });
-  }
-  if (!matchesVerifiedSFaceThreshold(process.env.HRMS_SFACE_COSINE_THRESHOLD, activeCalibration?.approvedThreshold)) {
-    logAttendanceDiagnostic("ATTENDANCE_CALIBRATION_CONFIGURATION_FAILED", diagnosticContext, "INVALID_MATCH_CONFIGURATION", "error");
-    await recordFailure(employeeLink.id, key, AttendanceExceptionType.INVALID_MATCH_CONFIGURATION, AttendanceEventType.ATTENDANCE_EXCEPTION, "INVALID_MATCH_CONFIGURATION").catch(() => undefined);
-    return NextResponse.json({ error: "Attendance verification is temporarily unavailable. Please contact a Super Admin." }, { status: 503, headers });
+    return NextResponse.json({ error: "Face verification is not configured. Please contact the administrator." }, { status: 503, headers });
   }
   logAttendanceDiagnostic("ATTENDANCE_CONFIGURATION_VALIDATED", diagnosticContext);
 
@@ -145,7 +154,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     const imageError = reason.includes("IMAGE_");
     const noFace = reason.includes("FACE_NOT_FOUND");
     const multipleFaces = reason.includes("MULTIPLE_FACES");
-    const message = modelIssue ? "Attendance verification is temporarily unavailable. Please contact a Super Admin." : referenceIssue ? "Your attendance profile photo is not suitable. Please contact a Super Admin." : imageError ? "The captured photo could not be read. Capture a new JPG, PNG, or WEBP photo." : noFace ? "No face was found in the photo. Improve lighting and capture again." : multipleFaces ? "More than one face was found. Make sure only you are in the photo and try again." : "Face verification could not complete. Capture a clear face photo and try again.";
+    const message = modelIssue ? "Face verification is temporarily unavailable. Please contact the administrator." : referenceIssue ? "Your attendance profile photo is not suitable. Please contact the administrator." : imageError ? "The captured photo could not be read. Capture a new JPG, PNG, or WEBP photo." : noFace ? "We couldn't detect your face. Please improve lighting and try again." : multipleFaces ? "Only one person should be visible in the camera. Please try again." : "Face verification failed. Please try again.";
     return NextResponse.json({ error: message }, { status: modelIssue || referenceIssue ? 503 : 422, headers });
   }
   const passed = Number.isFinite(score) && score >= threshold;

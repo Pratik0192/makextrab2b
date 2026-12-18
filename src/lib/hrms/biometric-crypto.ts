@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 function encryptionKey() {
   const encoded = process.env.HRMS_BIOMETRIC_ENCRYPTION_KEY;
@@ -20,13 +20,4 @@ export function decryptBiometricBytes(value: Buffer): Buffer {
   const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), value.subarray(4, 16));
   decipher.setAuthTag(value.subarray(16, 32));
   return Buffer.concat([decipher.update(value.subarray(32)), decipher.final()]);
-}
-
-/** Session-specific keyed fingerprint; never stores or exposes a raw-image hash. */
-export function fingerprintCalibrationImage(sessionId: string, plain: Buffer): string {
-  const rootKey = encryptionKey();
-  const fingerprintKey = createHmac("sha256", rootKey).update("nextra-face-calibration-fingerprint-key:v1").digest();
-  rootKey.fill(0);
-  try { return createHmac("sha256", fingerprintKey).update("nextra-face-calibration:v1:").update(sessionId).update(":").update(plain).digest("hex"); }
-  finally { fingerprintKey.fill(0); }
 }
