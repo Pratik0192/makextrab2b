@@ -11,13 +11,6 @@ export function attendanceDateValue(date: Date): Date {
   return new Date(`${attendanceDateKey(date)}T00:00:00.000Z`);
 }
 
-export function lateMinutesAt(date: Date): number {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: ATTENDANCE_TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date);
-  const hour = Number(parts.find((part) => part.type === "hour")?.value);
-  const minute = Number(parts.find((part) => part.type === "minute")?.value);
-  return Math.max(0, hour * 60 + minute - (11 * 60 + 30));
-}
-
 export function getSFaceCosineThreshold(value: string | undefined): number | null {
   if (value === undefined || value.trim() === "") return null;
   const parsed = Number(value);

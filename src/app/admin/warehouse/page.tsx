@@ -95,13 +95,13 @@ export default function WarehousePage() {
     label: string,
     required = false,
   ) => (
-    <label className="block text-sm font-medium text-slate-400">
+    <label className="block text-sm font-medium text-slate-500">
       {label}
       <input
         required={required}
         value={String(form[key] ?? "")}
         onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-        className="mt-1 h-10 w-full rounded-md border border-[#3e3f47] px-3 font-normal bg-[#2c2e35] focus:border-[#398a88] focus:outline-none focus:ring-0 text-gray-200"
+        className="mt-1 h-10 w-full rounded-md border border-[#D4D4D8] px-3 font-normal bg-[#fff] focus:border-[#9D174D] focus:outline-none focus:ring-0 text-[#9D174D]"
       />
     </label>
   );
@@ -133,7 +133,7 @@ export default function WarehousePage() {
           <h2 className="mt-1 font-serif text-3xl text-[#b21b57]">
             Warehouses
           </h2>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-slate-600">
             Manage stock locations and their contact details.
           </p>
         </div>
@@ -145,7 +145,7 @@ export default function WarehousePage() {
         </button>
       </div>
       <div className="">
-        <label className="flex max-w-sm items-center gap-2 rounded-full bg-[#2c2e35] border border-[#3e3f47] px-3 hover:border hover:border-[#398a88]">
+        <label className="flex max-w-sm items-center gap-2 rounded-full bg-[#fff] border border-[#F0DCE5] px-3 hover:border hover:border-[#D9A3BA]">
           <Search size={16} className="text-[#919297]" />
           <input
             value={search}
@@ -154,15 +154,15 @@ export default function WarehousePage() {
               setPage(1);
             }}
             placeholder="Search warehouses"
-            className="h-10 w-full text-sm text-white outline-none bg-[#2c2e35]"
+            className="h-10 w-full rounded-r-full text-sm text-[#9D174D] outline-none bg-[#fff]"
           />
         </label>
       </div>
-      <div className="rounded-xl border border-[#3e3f47] bg-[#2c2e35] shadow-sm">
+      <div className="rounded-xl border border-[#D9A3BA] bg-[#fff] shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-center text-sm">
-            <thead className="bg-[#2c2e35] border-b border-[#3e3f47] text-xs uppercase text-slate-400">
-              <tr className="text-gray-200">
+            <thead className="bg-[#fff] border-b border-[#D9A3BA] text-xs uppercase text-slate-600 rounded-t-xl">
+              <tr className="text-gray-600">
                 <th className="px-5 py-3">Warehouse</th>
                 <th className="px-5 py-3">Location</th>
                 <th className="px-5 py-3">Stock records</th>
@@ -170,7 +170,7 @@ export default function WarehousePage() {
                 <th className="px-5 py-3">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#3e3f47]">
+            <tbody className="divide-y divide-[#D9A3BA]">
               {loading ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center">
@@ -179,7 +179,7 @@ export default function WarehousePage() {
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-500">
                     No warehouses found.
                   </td>
                 </tr>
@@ -188,23 +188,23 @@ export default function WarehousePage() {
                   <tr key={item.id} className="">
                     <td className="px-5 py-3">
                       <div className="flex justify-center items-center gap-3">
-                        <span className="grid h-10 w-10 place-items-center rounded bg-[#1F1F23] text-pink-700">
+                        <span className="grid h-10 w-10 place-items-center rounded bg-[#f2f1f4] text-pink-700">
                           <Building2 size={18} />
                         </span>
                         <div>
-                          <p className="font-medium text-slate-300">{item.name}</p>
-                          <p className="text-xs text-slate-400">{item.code}</p>
+                          <p className="font-medium text-slate-500">{item.name}</p>
+                          <p className="text-xs text-slate-500">{item.code}</p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-5 py-3 text-slate-400">
+                    <td className="px-5 py-3 text-slate-500">
                       {[item.city, item.state].filter(Boolean).join(", ") ||
                         "—"}
                     </td>
-                    <td className="px-5 py-3 text-slate-400">{item.stockRecordCount ?? 0}</td>
+                    <td className="px-5 py-3 text-slate-500">{item.stockRecordCount ?? 0}</td>
                     <td className="px-5 py-3">
                       <span
-                        className={`rounded-full px-2.5 py-1 text-xs ${item.isActive ? "bg-[#1F1F23] text-emerald-400" : "bg-[#1F1F23] text-slate-400"}`}
+                        className={`rounded-full px-2.5 py-1 text-xs ${item.isActive ? "text-[#1F1F23] bg-emerald-400" : "text-[#1F1F23] bg-slate-400"}`}
                       >
                         {item.isActive ? "Active" : "Inactive"}
                       </span>
@@ -214,14 +214,14 @@ export default function WarehousePage() {
                         <button
                           aria-label={`Edit ${item.name}`}
                           onClick={() => start(item)}
-                          className="rounded p-2 text-slate-500 hover:bg-slate-900"
+                          className="rounded p-2 text-slate-500 hover:bg-[#f2f1f4]"
                         >
                           <Pencil size={16} />
                         </button>
                         <button
                           aria-label={`Delete ${item.name}`}
                           onClick={() => setDeleteTarget(item)}
-                          className="rounded p-2 text-rose-600 hover:bg-slate-900"
+                          className="rounded p-2 text-rose-600 hover:bg-[#f2f1f4]"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -233,7 +233,7 @@ export default function WarehousePage() {
             </tbody>
           </table>
         </div>
-        <div className="flex items-center justify-between border-t border-[#3e3f47] px-5 py-3 text-xs text-slate-500">
+        <div className="flex items-center justify-between border-t border-[#D9A3BA] px-5 py-3 text-xs text-slate-500">
           <span>
             Page {page} of {totalPages}
           </span>
@@ -259,13 +259,13 @@ export default function WarehousePage() {
         <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">
           <form
             onSubmit={(e) => void save(e)}
-            className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl bg-[#2c2e35] border border-[#56575E] p-6 shadow-xl"
+            className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl bg-[#fff] border border-[#D9A3BA] p-6 shadow-xl"
           >
             <div>
-              <h3 className="text-lg text-slate-200 font-semibold">
+              <h3 className="text-lg text-[#9D174D] font-semibold">
                 {editing ? "Edit" : "Add"} warehouse
               </h3>
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-slate-500">
                 Set location and contact details.
               </p>
             </div>
@@ -279,7 +279,7 @@ export default function WarehousePage() {
               {field("pincode", "Pincode")}
               {field("contactPerson", "Contact person")}
               {field("contactPhone", "Contact phone")}
-              <label className="flex items-center pt-6 text-sm bg-[#2c2e35] text-slate-300">
+              <label className="flex items-center pt-6 text-sm bg-[#fff] text-slate-500">
                 <input
                   type="checkbox"
                   checked={form.isActive ?? true}

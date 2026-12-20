@@ -1,14 +1,46 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import axios from "axios";
-import { lateMinutesAt, attendanceDateKey, getSFaceCosineThreshold, passedSFaceThreshold, isValidAttendanceFaceUpload, getAttendanceFaceUploadError, ATTENDANCE_FORM_HEADERS } from "./attendance-policy.ts";
+import { attendanceDateKey, getSFaceCosineThreshold, passedSFaceThreshold, isValidAttendanceFaceUpload, getAttendanceFaceUploadError, ATTENDANCE_FORM_HEADERS } from "./attendance-policy.ts";
+import { attendanceDateForShift, formatLateDuration, isWeekDay, lateMinutesAtShift, validateShiftInput } from "./schedule.ts";
 
-test("late-minute grace rule is in Asia/Kolkata", () => {
-  for (const [time, expected] of [["10:55", 0], ["11:00", 0], ["11:15", 0], ["11:30", 0], ["11:31", 1], ["11:40", 10], ["12:00", 30]]) {
-    const [hour, minute] = time.split(":").map(Number);
-    const utcMinute = hour * 60 + minute - 330;
-    const date = new Date(Date.UTC(2026, 11, 6, Math.floor(utcMinute / 60), utcMinute % 60));
-    assert.equal(lateMinutesAt(date), expected, time);
+function kolkata(date, time) {
+  return new Date(`${date}T${time}:00+05:30`);
+}
+
+test("shift late boundaries use each start time and grace period in Asia/Kolkata", () => {
+  const cases = [
+    ["2026-12-06", "11:30", "11:00", 30, 0], ["2026-12-06", "11:31", "11:00", 30, 1], ["2026-12-06", "11:40", "11:00", 30, 10], ["2026-12-06", "12:00", "11:00", 30, 30],
+    ["2026-12-06", "08:30", "08:00", 30, 0], ["2026-12-06", "08:31", "08:00", 30, 1],
+    ["2026-12-06", "21:30", "21:00", 30, 0], ["2026-12-06", "21:31", "21:00", 30, 1], ["2026-12-06", "22:00", "21:00", 30, 30],
+  ];
+  for (const [date, time, start, grace, expected] of cases) {
+    assert.equal(lateMinutesAtShift(kolkata(date, time), start, grace, new Date(`${date}T00:00:00.000Z`)), expected, `${start}+${grace} at ${time}`);
+  }
+});
+
+test("overnight attendance is assigned to the scheduled shift start date", () => {
+  assert.equal(attendanceDateForShift(kolkata("2026-12-06", "03:00"), "21:00", "05:00").toISOString().slice(0, 10), "2026-12-05");
+  assert.equal(attendanceDateForShift(kolkata("2026-12-06", "20:00"), "21:00", "05:00").toISOString().slice(0, 10), "2026-12-06");
+  assert.equal(lateMinutesAtShift(kolkata("2026-12-06", "03:00"), "21:00", 30, new Date("2026-12-05T00:00:00.000Z")), 330);
+});
+
+test("all weekly off enum values validate", () => {
+  for (const day of ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]) assert.equal(isWeekDay(day), true);
+  assert.equal(isWeekDay("FUNDAY"), false);
+});
+
+test("shift configuration validates times, codes, and grace periods", () => {
+  assert.deepEqual(validateShiftInput({ name: "Morning", code: "morning-1", startTime: "08:00", endTime: "16:00", gracePeriodMinutes: 15 }), { name: "Morning", code: "MORNING-1", startTime: "08:00", endTime: "16:00", gracePeriodMinutes: 15 });
+  assert.match(validateShiftInput({ name: "", code: "BAD CODE", startTime: "8:00", endTime: "26:00", gracePeriodMinutes: -1 }), /shift name/);
+  assert.match(validateShiftInput({ name: "Shift", code: "BAD CODE", startTime: "08:00", endTime: "16:00", gracePeriodMinutes: 15 }), /shift code/);
+  assert.match(validateShiftInput({ name: "Shift", code: "S1", startTime: "8:00", endTime: "16:00", gracePeriodMinutes: 15 }), /HH:mm/);
+  assert.match(validateShiftInput({ name: "Shift", code: "S1", startTime: "08:00", endTime: "16:00", gracePeriodMinutes: 1441 }), /Grace period/);
+});
+
+test("late duration uses readable hours and minutes", () => {
+  for (const [minutes, expected] of [[0, "0 minutes"], [1, "1 minute"], [60, "1 hour"], [62, "1 hour 2 minutes"], [302, "5 hours 2 minutes"], [-2, "0 minutes"]]) {
+    assert.equal(formatLateDuration(minutes), expected);
   }
 });
 

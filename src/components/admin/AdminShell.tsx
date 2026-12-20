@@ -209,7 +209,7 @@ function Navigation({
     <nav aria-label="Administration navigation" className="space-y-6 px-3 pb-5">
       {groups.map((group) => (
         <div key={group.label}>
-          <h2 className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[.17em] text-slate-300">
+          <h2 className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[.17em] text-slate-600">
             {group.label}
           </h2>
           <ul className="space-y-1">
@@ -222,7 +222,7 @@ function Navigation({
                     href={item.href}
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
-                    className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-[13px] transition ${active ? "bg-[#1F1F23] font-medium text-pink-700" : "text-slate-400 hover:bg-[#1F1F23] hover:text-pink-700"}`}
+                    className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-[13px] transition ${active ? "bg-[#e3e1e6] font-medium text-pink-700" : "text-slate-500 hover:bg-[#e3e1e6] hover:text-pink-700"}`}
                   >
                     <Icon size={17} strokeWidth={1.8} />
                     <span>{item.label}</span>
@@ -267,7 +267,7 @@ export default function AdminShell({
 
   const sidebar = (
     <>
-      <div className="border-b border-[#3e3f47] px-6 py-5">
+      <div className="border-b border-[#D9A3BA] px-6 py-5">
         <Link
           href={user.role === "SALES_EXECUTIVE" ? "/admin/leads" : "/admin"}
           className="block text-[13px] font-bold tracking-[.15em] text-pink-600"
@@ -281,23 +281,23 @@ export default function AdminShell({
       <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar overscroll-contain pt-5">
         <Navigation role={user.role} onNavigate={() => setMobileOpen(false)} />
       </div>
-      <div className="border-t border-[#3e3f47] p-4">
+      <div className="border-t border-[#D9A3BA] p-4">
         <div className="mb-3 flex items-center gap-3 px-2">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#1F1F23] text-sm font-semibold text-pink-600">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#9D174D] text-sm font-semibold text-gray-100">
             {user.firstName.slice(0, 1).toUpperCase()}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-xs font-medium text-slate-200">
+            <p className="truncate text-xs font-medium text-slate-600">
               {user.firstName} {user.lastName}
             </p>
-            <p className="truncate text-[10px] text-slate-300">{user.email}</p>
+            <p className="truncate text-[10px] text-slate-600">{user.email}</p>
           </div>
         </div>
         <button
           type="button"
           onClick={logout}
           disabled={loggingOut}
-          className="flex w-full items-center gap-2 rounded-full px-3 py-2 text-xs font-medium text-slate-400 transition hover:bg-[#1F1F23] hover:text-pink-600 disabled:opacity-50"
+          className="flex w-full items-center gap-2 rounded-full px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-[#9D174D] hover:text-gray-100 disabled:opacity-50"
         >
           <LogOut size={16} />
           {loggingOut ? "Signing out…" : "Log out"}
@@ -307,8 +307,8 @@ export default function AdminShell({
   );
 
   return (
-    <div className="min-h-screen bg-[#1F1F23] text-slate-900">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[268px] flex-col border-r border-[#3e3f47] bg-[#2c2e35] lg:flex">
+    <div className="min-h-screen bg-[#f2f1f4] text-slate-900">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[268px] flex-col border-r border-[#D9A3BA] bg-[#fff] lg:flex">
         {sidebar}
       </aside>
       {mobileOpen && (
@@ -334,7 +334,7 @@ export default function AdminShell({
         {sidebar}
       </aside>
       <div className="min-h-screen lg:pl-[268px]">
-        <header className="sticky top-0 z-20 flex h-[79px] items-center justify-between border-b border-[#3e3f47] bg-[#2c2e35] px-4 backdrop-blur sm:px-7">
+        <header className="sticky top-0 z-20 flex h-[79px] items-center justify-between border-b border-[#D9A3BA] bg-[#fff] px-4 backdrop-blur sm:px-7">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -346,10 +346,10 @@ export default function AdminShell({
               <Menu size={19} />
             </button>
             <div>
-              <p className="text-[10px] text-slate-300">
+              <p className="text-[10px] text-slate-500">
                 Nextra Wholesale <span className="px-1">/</span> Administration
               </p>
-              <h1 className="truncate text-[15px] font-semibold text-slate-400">
+              <h1 className="truncate text-[15px] font-semibold text-slate-600">
                 {pageTitle}
               </h1>
             </div>
@@ -359,10 +359,10 @@ export default function AdminShell({
               {user.role === "SUPER_ADMIN" ? "Super Admin" : "Sales Executive"}
             </span>
             <div className="hidden text-right md:block">
-              <p className="text-xs font-medium text-slate-500">
+              <p className="text-xs font-medium text-slate-600">
                 {user.firstName} {user.lastName}
               </p>
-              <p className="text-[10px] text-slate-400">{user.email}</p>
+              <p className="text-[10px] text-slate-500">{user.email}</p>
             </div>
             <div className="grid h-9 w-9 place-items-center rounded-full bg-[#1F1F23] text-sm font-semibold text-pink-700 sm:hidden">
               {user.firstName.slice(0, 1).toUpperCase()}
@@ -371,7 +371,7 @@ export default function AdminShell({
               type="button"
               onClick={logout}
               disabled={loggingOut}
-              className="hidden items-center gap-1.5 rounded-full border border-[#3e3f47] px-3 py-2 text-[11px] font-medium text-slate-400 transition hover:border-[#398a88] sm:flex disabled:opacity-50"
+              className="hidden items-center gap-1.5 rounded-full border border-[#F0DCE5] px-3 py-2 text-[11px] font-medium text-slate-600 transition hover:border-[#D9A3BA] sm:flex disabled:opacity-50"
             >
               <LogOut size={14} />
               {loggingOut ? "Signing out…" : "Log out"}

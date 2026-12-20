@@ -3,11 +3,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getOwnActiveEmployee, isHrmsAuthFailure, requireHrmsSelfService } from "@/lib/hrms/permissions";
-import { attendanceDateValue, getAttendanceFaceUploadError, getSFaceCosineThreshold, lateMinutesAt } from "@/lib/hrms/attendance-policy";
+import { getAttendanceFaceUploadError, getSFaceCosineThreshold } from "@/lib/hrms/attendance-policy";
 import { compareFaces } from "@/lib/hrms/face-recognition";
 import { encryptBiometricBytes } from "@/lib/hrms/biometric-crypto";
 import { deleteEncryptedHrmsBiometricAsset, downloadPrivateHrmsDocument, uploadEncryptedHrmsBiometricAsset } from "@/lib/cloudinary";
 import { logAttendanceDiagnostic } from "@/lib/hrms/attendance-diagnostics";
+import { attendanceDateForShift, lateMinutesAtShift } from "@/lib/hrms/schedule";
 import sharp from "sharp";
 
 export const runtime = "nodejs";
@@ -53,7 +54,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     return NextResponse.json({ error: "No active employee profile is linked to this account." }, { status: 404, headers });
   }
   const now = new Date();
-  const date = attendanceDateValue(now);
   const { action } = await context.params;
   if (action !== "check-in" && action !== "check-out") return NextResponse.json({ error: "Unknown attendance action." }, { status: 404, headers });
   const diagnosticContext = { action, requestId };
@@ -82,7 +82,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     return NextResponse.json({ error: "This attendance request was already processed. Refresh your attendance status before trying again." }, { status: 409, headers });
   }
 
-  const employee = await prisma.employee.findUnique({ where: { id: employeeLink.id }, select: { profilePhotoDocumentId: true, profilePhotoDocument: { select: { providerFileId: true, fileName: true, mimeType: true, type: true } }, faceEnrollments: { select: { status: true, activeEmployeeEnrollmentId: true, approvedProfilePhotoDocumentId: true }, orderBy: { createdAt: "desc" }, take: 1 } } });
+  const employee = await prisma.employee.findUnique({ where: { id: employeeLink.id }, select: { shiftId: true, shift: { select: { id: true, name: true, code: true, startTime: true, endTime: true, gracePeriodMinutes: true, isActive: true } }, weeklyOffDay: true, profilePhotoDocumentId: true, profilePhotoDocument: { select: { providerFileId: true, fileName: true, mimeType: true, type: true } }, faceEnrollments: { select: { status: true, activeEmployeeEnrollmentId: true, approvedProfilePhotoDocumentId: true }, orderBy: { createdAt: "desc" }, take: 1 } } });
+  if (!employee?.shift || !employee.weeklyOffDay) {
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.INVALID_ATTENDANCE_SEQUENCE, AttendanceEventType.ATTENDANCE_EXCEPTION, "EMPLOYEE_SCHEDULE_UNASSIGNED").catch(() => undefined);
+    return NextResponse.json({ error: "Your shift and weekly off have not been assigned. Please contact the administrator." }, { status: 409, headers });
+  }
+  const shift = employee.shift;
   const enrollment = employee?.faceEnrollments[0];
   if (!enrollment) {
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.MISSING_PROFILE_PHOTO, AttendanceEventType.ATTENDANCE_EXCEPTION, "FACE_ENROLLMENT_MISSING").catch(() => undefined);
@@ -118,7 +123,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   }
   logAttendanceDiagnostic("ATTENDANCE_CONFIGURATION_VALIDATED", diagnosticContext);
 
-  const existing = await prisma.dailyAttendance.findUnique({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: date } } });
+  const currentShiftDate = attendanceDateForShift(now, employee.shift.startTime, employee.shift.endTime);
+  let existing = action === "check-in"
+    ? await prisma.dailyAttendance.findUnique({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: currentShiftDate } } })
+    : await prisma.dailyAttendance.findFirst({ where: { employeeId: employeeLink.id, attendanceDate: { gte: new Date(currentShiftDate.getTime() - 86_400_000), lte: currentShiftDate }, checkInAt: { not: null }, checkOutAt: null }, orderBy: { attendanceDate: "desc" } });
+  if (action === "check-out" && existing && existing.attendanceDate.getTime() < currentShiftDate.getTime() && existing.shiftStartTimeSnapshot && existing.shiftEndTimeSnapshot && existing.shiftEndTimeSnapshot > existing.shiftStartTimeSnapshot) existing = null;
+  const date = action === "check-out" && existing ? existing.attendanceDate : currentShiftDate;
+  if (action === "check-out" && !existing) existing = await prisma.dailyAttendance.findUnique({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: currentShiftDate } } });
   if (action === "check-in" && existing) {
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.DUPLICATE_ATTEMPT, AttendanceEventType.DUPLICATE_ATTEMPT, "DUPLICATE_CHECK_IN").catch(() => undefined);
     return NextResponse.json({ error: "You already have a check-in for today." }, { status: 409, headers });
@@ -172,9 +183,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     uploaded.push(faceAsset);
     logAttendanceDiagnostic("ATTENDANCE_EVIDENCE_STORED", diagnosticContext);
     const item = await prisma.$transaction(async (tx) => {
-      if (attendanceDateValue(new Date()).getTime() !== date.getTime()) throw new AttendanceError("The attendance day changed during verification. Please retry.", 409);
+      if (action === "check-in" && attendanceDateForShift(new Date(), shift.startTime, shift.endTime).getTime() !== date.getTime()) throw new AttendanceError("The attendance day changed during verification. Please retry.", 409);
       if (action === "check-in") {
-        const attendance = await tx.dailyAttendance.create({ data: { employeeId: employeeLink.id, attendanceDate: date, checkInAt: now, lateMinutes: lateMinutesAt(now), status: lateMinutesAt(now) > 0 ? "LATE" : "PRESENT", checkInVerificationStatus: AttendanceVerificationStatus.PASSED } });
+        const assignment = await tx.employee.findUnique({ where: { id: employeeLink.id }, select: { shiftId: true, weeklyOffDay: true } });
+        if (assignment?.shiftId !== shift.id || assignment.weeklyOffDay !== employee.weeklyOffDay) throw new AttendanceError("Your work schedule changed during verification. Please retry.", 409);
+        const lateMinutes = lateMinutesAtShift(now, shift.startTime, shift.gracePeriodMinutes, date);
+        const attendance = await tx.dailyAttendance.create({ data: { employeeId: employeeLink.id, attendanceDate: date, shiftId: shift.id, shiftCodeSnapshot: shift.code, shiftNameSnapshot: shift.name, shiftStartTimeSnapshot: shift.startTime, shiftEndTimeSnapshot: shift.endTime, shiftGracePeriodMinutesSnapshot: shift.gracePeriodMinutes, weeklyOffSnapshot: employee.weeklyOffDay, checkInAt: now, lateMinutes, status: lateMinutes > 0 ? "LATE" : "PRESENT", checkInVerificationStatus: AttendanceVerificationStatus.PASSED } });
         const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventType: AttendanceEventType.CHECK_IN_SUCCESS, occurredAt: now, idempotencyKey: key } });
         await tx.attendanceVerificationAttempt.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, status: AttendanceVerificationStatus.PASSED, score, threshold, durationMs } });
         await tx.attendanceEvidence.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_IN_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length } });

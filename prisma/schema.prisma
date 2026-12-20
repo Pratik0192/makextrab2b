@@ -35,6 +35,16 @@ enum EmploymentType {
   INTERN
 }
 
+enum WeekDay {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
 enum EmployeeStatus {
   ONBOARDING
   ACTIVE
@@ -1060,6 +1070,22 @@ model Designation {
   @@index([isActive, name])
 }
 
+model Shift {
+  id                 String            @id @default(cuid())
+  name               String
+  code               String            @unique
+  startTime          String            @db.VarChar(5)
+  endTime            String            @db.VarChar(5)
+  gracePeriodMinutes Int               @default(30)
+  isActive           Boolean           @default(true)
+  employees          Employee[]
+  attendance         DailyAttendance[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([isActive, name])
+}
+
 model Employee {
   id                          String                          @id @default(cuid())
   employeeCode                String                          @unique
@@ -1083,6 +1109,9 @@ model Employee {
   reportingManager            Employee?                       @relation("EmployeeManager", fields: [reportingManagerId], references: [id], onDelete: SetNull)
   directReports               Employee[]                      @relation("EmployeeManager")
   workLocation                String?
+  shiftId                     String?
+  shift                       Shift?                          @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  weeklyOffDay                WeekDay?
   shiftAssignment             String?
   weeklyOff                   String?
   emergencyContactName        String?
@@ -1154,23 +1183,31 @@ model EmployeeFaceEnrollment {
 }
 
 model DailyAttendance {
-  id                         String                          @id @default(cuid())
-  employeeId                 String
-  employee                   Employee                        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  attendanceDate             DateTime                        @db.Date
-  checkInAt                  DateTime?
-  checkOutAt                 DateTime?
-  checkInVerificationStatus  AttendanceVerificationStatus    @default(NOT_PERFORMED)
-  checkOutVerificationStatus AttendanceVerificationStatus    @default(NOT_PERFORMED)
-  lateMinutes                Int                             @default(0)
-  status                     AttendanceStatus                @default(PRESENT)
-  events                     AttendanceEvent[]
-  attempts                   AttendanceVerificationAttempt[]
-  evidence                   AttendanceEvidence[]
-  exceptions                 AttendanceException[]
-  corrections                AttendanceCorrectionRequest[]
-  createdAt                  DateTime                        @default(now())
-  updatedAt                  DateTime                        @updatedAt
+  id                              String                          @id @default(cuid())
+  employeeId                      String
+  employee                        Employee                        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attendanceDate                  DateTime                        @db.Date
+  shiftId                         String?
+  shift                           Shift?                          @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  shiftCodeSnapshot               String?
+  shiftNameSnapshot               String?
+  shiftStartTimeSnapshot          String?
+  shiftEndTimeSnapshot            String?
+  shiftGracePeriodMinutesSnapshot Int?
+  weeklyOffSnapshot               WeekDay?
+  checkInAt                       DateTime?
+  checkOutAt                      DateTime?
+  checkInVerificationStatus       AttendanceVerificationStatus    @default(NOT_PERFORMED)
+  checkOutVerificationStatus      AttendanceVerificationStatus    @default(NOT_PERFORMED)
+  lateMinutes                     Int                             @default(0)
+  status                          AttendanceStatus                @default(PRESENT)
+  events                          AttendanceEvent[]
+  attempts                        AttendanceVerificationAttempt[]
+  evidence                        AttendanceEvidence[]
+  exceptions                      AttendanceException[]
+  corrections                     AttendanceCorrectionRequest[]
+  createdAt                       DateTime                        @default(now())
+  updatedAt                       DateTime                        @updatedAt
 
   @@unique([employeeId, attendanceDate])
   @@index([attendanceDate, status])
@@ -1452,31 +1489,41 @@ model EmployeeDocument {
 }
 
 model EmployeeAssignmentHistory {
-  id                    String             @id @default(cuid())
-  employeeId            String
-  employee              Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  changeType            EmployeeChangeType
-  previousDepartmentId  String?
-  previousDepartment    String?
-  newDepartmentId       String?
-  newDepartment         String?
-  previousDesignationId String?
-  previousDesignation   String?
-  newDesignationId      String?
-  newDesignation        String?
-  previousManagerId     String?
-  previousManager       String?
-  newManagerId          String?
-  newManager            String?
-  previousWorkLocation  String?
-  newWorkLocation       String?
-  previousShift         String?
-  newShift              String?
-  effectiveDate         DateTime
-  reason                String?
-  changedById           String             @db.Uuid
-  changedBy             User               @relation("EmployeeChangeActor", fields: [changedById], references: [id], onDelete: Restrict)
-  createdAt             DateTime           @default(now())
+  id                        String             @id @default(cuid())
+  employeeId                String
+  employee                  Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  changeType                EmployeeChangeType
+  previousDepartmentId      String?
+  previousDepartment        String?
+  newDepartmentId           String?
+  newDepartment             String?
+  previousDesignationId     String?
+  previousDesignation       String?
+  newDesignationId          String?
+  newDesignation            String?
+  previousManagerId         String?
+  previousManager           String?
+  newManagerId              String?
+  newManager                String?
+  previousWorkLocation      String?
+  newWorkLocation           String?
+  previousShift             String?
+  newShift                  String?
+  previousShiftId           String?
+  newShiftId                String?
+  previousShiftStartTime    String?
+  previousShiftEndTime      String?
+  previousShiftGraceMinutes Int?
+  newShiftStartTime         String?
+  newShiftEndTime           String?
+  newShiftGraceMinutes      Int?
+  previousWeeklyOffDay      WeekDay?
+  newWeeklyOffDay           WeekDay?
+  effectiveDate             DateTime
+  reason                    String?
+  changedById               String             @db.Uuid
+  changedBy                 User               @relation("EmployeeChangeActor", fields: [changedById], references: [id], onDelete: Restrict)
+  createdAt                 DateTime           @default(now())
 
   @@index([employeeId, effectiveDate])
 }

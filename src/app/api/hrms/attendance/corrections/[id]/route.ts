@@ -2,7 +2,7 @@ import { AttendanceCorrectionStatus, AttendanceEventType } from "@/generated/pri
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
-import { lateMinutesAt } from "@/lib/hrms/attendance-policy";
+import { lateMinutesAtShift } from "@/lib/hrms/schedule";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" };
@@ -23,8 +23,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         const checkInAt = current.requestedCheckInAt ?? current.previousCheckInAt;
         const checkOutAt = current.requestedCheckOutAt ?? current.previousCheckOutAt;
         approvedCheckOutAt = checkOutAt;
-        const lateMinutes = checkInAt ? lateMinutesAt(checkInAt) : 0;
-        const attendance = await tx.dailyAttendance.upsert({ where: { employeeId_attendanceDate: { employeeId: current.employeeId, attendanceDate: current.attendanceDate } }, create: { employeeId: current.employeeId, attendanceDate: current.attendanceDate, checkInAt, checkOutAt, lateMinutes, status: lateMinutes > 0 ? "LATE" : "PRESENT" }, update: { checkInAt, checkOutAt, lateMinutes, status: lateMinutes > 0 ? "LATE" : "PRESENT" } });
+        const existingAttendance = await tx.dailyAttendance.findUnique({ where: { employeeId_attendanceDate: { employeeId: current.employeeId, attendanceDate: current.attendanceDate } } });
+        const shiftId = existingAttendance?.shiftId ?? null;
+        const startTime = existingAttendance?.shiftStartTimeSnapshot ?? null;
+        const endTime = existingAttendance?.shiftEndTimeSnapshot ?? null;
+        const gracePeriodMinutes = existingAttendance?.shiftGracePeriodMinutesSnapshot ?? null;
+        if (checkInAt && (!startTime || !endTime || gracePeriodMinutes === null)) {
+          throw new ReviewError("This attendance date has no saved shift schedule. Assignments cannot be inferred for historical attendance; review the schedule before approving.", 409);
+        }
+        const lateMinutes = checkInAt && startTime && gracePeriodMinutes !== null
+          ? lateMinutesAtShift(checkInAt, startTime, gracePeriodMinutes, current.attendanceDate)
+          : 0;
+        const attendance = await tx.dailyAttendance.upsert({ where: { employeeId_attendanceDate: { employeeId: current.employeeId, attendanceDate: current.attendanceDate } }, create: { employeeId: current.employeeId, attendanceDate: current.attendanceDate, shiftId, shiftCodeSnapshot: null, shiftNameSnapshot: null, shiftStartTimeSnapshot: startTime, shiftEndTimeSnapshot: endTime, shiftGracePeriodMinutesSnapshot: gracePeriodMinutes, weeklyOffSnapshot: null, checkInAt, checkOutAt, lateMinutes, status: lateMinutes > 0 ? "LATE" : "PRESENT" }, update: { checkInAt, checkOutAt, lateMinutes, status: lateMinutes > 0 ? "LATE" : "PRESENT" } });
         attendanceId = attendance.id;
       }
       const changed = await tx.attendanceCorrectionRequest.updateMany({ where: { id, status: AttendanceCorrectionStatus.PENDING }, data: { attendanceId, status: approved ? AttendanceCorrectionStatus.APPROVED : AttendanceCorrectionStatus.REJECTED, reviewerId: auth.id, reviewedAt, reviewRemarks: String(body.remarks || "").trim(), approvedCheckInAt: approved ? current.requestedCheckInAt : null, approvedCheckOutAt: approved ? current.requestedCheckOutAt : null } });

@@ -5,6 +5,7 @@ import Image from "next/image";
 import api from "@/lib/axios";
 import { createLocalFaceLandmarker, type LocalFaceLandmarker } from "@/lib/hrms/mediapipe-client";
 import { ATTENDANCE_FORM_HEADERS } from "@/lib/hrms/attendance-policy";
+import { formatLateDuration } from "@/lib/hrms/schedule";
 
 type Point = { x: number; y: number };
 type Landmarker = LocalFaceLandmarker;
@@ -47,6 +48,7 @@ function errorMessage(error: unknown) {
 export default function AttendanceCapture() {
   const videoRef = useRef<HTMLVideoElement>(null), streamRef = useRef<MediaStream | null>(null), landmarkerRef = useRef<Landmarker | null>(null), busyRef = useRef(false);
   const [attendance, setAttendance] = useState<Attendance | null>(null), [history, setHistory] = useState<Attendance[]>([]);
+  const [weeklyOffToday, setWeeklyOffToday] = useState(false), [scheduleDate, setScheduleDate] = useState(day());
   const [corrections, setCorrections] = useState<Correction[]>([]);
   const [capturedFace, setCapturedFace] = useState<File | null>(null), [capturedFacePreview, setCapturedFacePreview] = useState<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
@@ -56,7 +58,7 @@ export default function AttendanceCapture() {
 
   async function load() {
     setLoading(true);
-    try { const response = await api.get("/api/hrms/me/attendance", { headers: { "Cache-Control": "no-store" } }); setAttendance(response.data.today); setHistory(response.data.history || []); setError(""); void api.get("/api/hrms/me/attendance/corrections", { headers: { "Cache-Control": "no-store" } }).then((result) => setCorrections(result.data.items || [])).catch(() => undefined); }
+    try { const response = await api.get("/api/hrms/me/attendance", { headers: { "Cache-Control": "no-store" } }); setAttendance(response.data.today); setHistory(response.data.history || []); setWeeklyOffToday(Boolean(response.data.weeklyOffToday)); setScheduleDate(response.data.scheduleDate || day()); setError(""); void api.get("/api/hrms/me/attendance/corrections", { headers: { "Cache-Control": "no-store" } }).then((result) => setCorrections(result.data.items || [])).catch(() => undefined); }
     catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
   }
   useEffect(() => { void load(); return () => { void stopCamera(); if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current); }; }, []);
@@ -134,8 +136,8 @@ export default function AttendanceCapture() {
   }
   return <section className="rounded-xl border bg-white p-5">
     <h2 className="text-lg font-semibold">Attendance</h2>
-    <p className="mt-1 text-sm text-slate-600">{new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeZone: "Asia/Kolkata" }).format(new Date())} · India time</p>
-    {loading ? <p className="mt-3 text-sm text-slate-500">Loading your attendance…</p> : <div className="mt-3 rounded-lg bg-slate-50 p-4 text-sm"><p><strong>Status:</strong> {attendance ? attendance.checkOutAt ? "Checked out" : isCheckedIn ? "Checked in" : attendance.status : "Not checked in"}</p><p><strong>Check-in:</strong> {attendance?.checkInAt ? new Date(attendance.checkInAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"} {attendance?.lateMinutes ? `· ${attendance.lateMinutes} late minute(s)` : ""}</p><p><strong>Check-out:</strong> {attendance?.checkOutAt ? new Date(attendance.checkOutAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}</p></div>}
+    <p className="mt-1 text-sm text-slate-600">{new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${scheduleDate}T00:00:00.000Z`))} · scheduled workday · India time</p>
+    {loading ? <p className="mt-3 text-sm text-slate-500">Loading your attendance…</p> : <div className="mt-3 rounded-lg bg-slate-50 p-4 text-sm"><p><strong>Status:</strong> {attendance ? attendance.checkOutAt ? "Checked out" : isCheckedIn ? "Checked in" : attendance.status : weeklyOffToday ? "Weekly off" : "Not checked in"}</p><p><strong>Check-in:</strong> {attendance?.checkInAt ? new Date(attendance.checkInAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"} {attendance?.lateMinutes ? `· Late by ${formatLateDuration(attendance.lateMinutes)}` : ""}</p><p><strong>Check-out:</strong> {attendance?.checkOutAt ? new Date(attendance.checkOutAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}</p></div>}
     {error && <p role="alert" className="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {phase !== "idle" && <div className="mt-4 space-y-3"><video ref={videoRef} playsInline muted className={`mx-auto max-h-80 w-full rounded-lg bg-black ${capturedFace ? "hidden" : ""}`}/>{capturedFacePreview && <Image src={capturedFacePreview} alt="Captured attendance face photo" width={1280} height={720} unoptimized className="mx-auto max-h-80 w-full rounded-lg bg-black object-contain"/>}<p aria-live="polite" className="text-center text-sm font-medium">{phase === "verifying" ? "Verifying your attendance..." : landmarkerReady ? guide : "Starting face guidance…"}</p>{phase === "camera" && (capturedFace ? <div className="space-y-2"><button disabled={!landmarkerReady} onClick={retakeFace} className="w-full rounded-lg border px-5 py-3 font-semibold disabled:opacity-50">Retake face photo</button><button onClick={() => void submit()} className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white">Verify &amp; {isCheckedIn ? "Check Out" : "Check In"}</button></div> : <button disabled={!landmarkerReady} onClick={() => void captureFace()} className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50">Capture face photo</button>)}</div>}
     {phase === "idle" && !attendance?.checkOutAt && <button disabled={loading} onClick={() => void startCamera()} className="mt-4 min-h-12 w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50">{isCheckedIn ? "Check Out" : "Check In"}</button>}

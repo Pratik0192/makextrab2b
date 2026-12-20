@@ -225,7 +225,7 @@ Attendance is reachable from the employee shell’s **Attendance** section on `/
 4. Click **Capture face photo**. Review the single photo and retake it if needed.
 5. Click **Verify & Check In** to submit the face photo for server-side verification. No office-background photo is requested.
 6. Wait for the server response; do not navigate away or click repeatedly. Expected: success only after server-side recognition and evidence handling; the section shows **Checked in**, India-time timestamp, and late minutes if applicable. Each attempt uses a fresh idempotency key.
-7. Late minutes are calculated against 11:30 India time: before/at 11:30 is 0, 11:31 is 1, etc. Use a test clock only if the authorized test setup provides one; do not alter machine/database time to force a result.
+7. Late minutes use the employee’s assigned shift start plus its configured grace period (Asia/Kolkata). For an 11:00 shift with 30 minutes grace, before/at 11:30 is 0, 11:31 is 1, etc. Use a test clock only if the authorized test setup provides one; do not alter machine/database time to force a result. Overnight check-ins after midnight must remain on the date the shift started.
 
 #### H2. Check out
 

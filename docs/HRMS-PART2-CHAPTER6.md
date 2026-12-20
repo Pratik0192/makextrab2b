@@ -9,6 +9,10 @@ The existing Prisma calibration schema, migration, tables, and stored records ar
 ## Chapter completion summary
 
 The Chapter 5 employee PWA and face enrollment remain in place. Chapter 6 adds server-side YuNet/SFace face comparison, daily check-in/check-out, encrypted private evidence, exceptions, an employee correction request flow, and a Super Admin attendance view. No calibration UI, employee calibration consent/capture flow, or calibration APIs are part of this workflow.
+
+## Shift schedules and weekly offs
+
+Super Admin manages shifts at `/admin/hrms/shifts`. Each shift stores a 24-hour start/end time and grace period; an end time earlier than or equal to its start means the shift crosses midnight. Employee creation requires an active shift and a weekly-off day. Existing employee assignments remain nullable after migration and must be reviewed and assigned by an administrator; the migration does not guess their schedules. Check-in late minutes use the assigned shift start plus grace period. Overnight attendance is keyed to the date the shift started, and the employee/admin views label weekly-off days without counting them as absences. Attendance rows retain schedule snapshots so later shift edits do not rewrite historical late calculations.
 ## Reused architecture
 
 - Employee identity comes from `requireHrmsSelfService` and the employee linked to the authenticated user. Browser employee IDs and timestamps are not accepted for normal attendance actions.
@@ -60,7 +64,7 @@ Automated policy tests cover timezone date boundaries, the 11:30 grace cutoff, a
 5. Confirm the employee API shows their check-in, server time in Asia/Kolkata, and attendance history. Inspect private storage only through the Super Admin evidence links; verify face/background evidence are distinct and that opening each creates an evidence-view audit event.
 6. Attempt another check-in, another employee's face, blurred/no-face and multiple-face images, camera denial, malformed image uploads, repeated idempotency key, and simultaneous check-ins. Confirm no duplicate successful attendance and that failures appear in the Super Admin exception/event list.
 7. Check out using a fresh face capture and a new background capture. Confirm duplicate checkout and checkout without check-in return 409 and do not create successful attendance. Leave a day without checkout, then view it after 8 PM India time; confirm it is flagged as missing checkout without fabricating a timestamp.
-8. Test on-time and late calculations at 10:55, 11:00, 11:15, 11:30, 11:31, 11:40, and noon India time. Expected late minutes: 0, 0, 0, 0, 1, 10, and 30.
+8. In `/admin/hrms/shifts`, create a day shift (for example, 11:00–20:00 with 30 minutes grace) and an overnight shift (for example, 21:00–05:00 with 30 minutes grace). Assign a shift and weekly off to the test employee. For the day shift, check in at 11:30 and 11:31; expected late minutes are 0 and 1. For the overnight shift, confirm a 03:00 check-in is attached to the previous calendar date (the shift start date) and its late duration is calculated from 21:30. Confirm the employee’s weekly off is marked as such and excluded from absence counts.
 9. Replace the employee profile photo. Confirm verification is blocked until Super Admin reviews/approves the current face reference again.
 10. As employee, request a correction for a prior date. As Super Admin, approve and reject separate requests; confirm reviewer, remarks, previous values, requested values, approved values, and immutable correction events remain visible.
 11. Verify employee A cannot fetch employee B's attendance/evidence by manipulating IDs; verify CUSTOMER is denied, HR_MANAGER can access own self-service only, and only SUPER_ADMIN can load admin data and evidence.

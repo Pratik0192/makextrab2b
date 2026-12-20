@@ -269,13 +269,13 @@ function Panel({
 }) {
   return (
     <section
-      className={`min-w-0 rounded-2xl border border-[#3e3f47] hover:border-[#56575E] transition bg-[#2c2e35] shadow-[0_2px_10px_rgba(15,23,42,.025)] ${className}`}
+      className={`min-w-0 rounded-2xl border border-[#F0DCE5] hover:border-[#D9A3BA] transition bg-[#fff] shadow-[0_2px_10px_rgba(15,23,42,.025)] ${className}`}
     >
-      <header className="flex min-h-[76px] items-center justify-between gap-4 border-b border-[#3e3f47] px-5 py-4 sm:px-6">
+      <header className="flex min-h-[76px] items-center justify-between gap-4 border-b border-[#F0DCE5] px-5 py-4 sm:px-6">
         <div>
-          <h2 className="text-sm font-semibold text-slate-300">{title}</h2>
+          <h2 className="text-sm font-semibold text-slate-600">{title}</h2>
           {subtitle && (
-            <p className="mt-1 text-xs text-slate-400">{subtitle}</p>
+            <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
           )}
         </div>
         {action}
@@ -313,7 +313,7 @@ function Kpi({
   return (
     <Link
       href={href}
-      className="group rounded-2xl border border-[#3e3f47] bg-[#2c2e35] p-4 transition hover:-translate-y-0.5 hover:border-[#56575E] hover:shadow-md sm:p-5"
+      className="group rounded-2xl border border-[#D4D4D8] bg-[#fff] p-4 transition hover:-translate-y-0.5 hover:border-[#9D174D] hover:shadow-md sm:p-5"
     >
       <div className="flex items-start justify-between gap-3">
         <div className={`grid h-10 w-10 place-items-center rounded-xl ${tint}`}>
@@ -321,15 +321,15 @@ function Kpi({
         </div>
         <ArrowRight
           size={15}
-          className="mt-1 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-[#9D174D]"
+          className="mt-1 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#9D174D]"
         />
       </div>
-      <p className="mt-4 text-[11px] font-medium text-slate-400">{title}</p>
-      <p className="mt-1 text-[25px] font-semibold tracking-tight text-gray-200 sm:text-[28px]">
+      <p className="mt-4 text-[11px] font-medium text-slate-500">{title}</p>
+      <p className="mt-1 text-[25px] font-semibold tracking-tight text-[#9D174D] sm:text-[28px]">
         {prefix}
         {value}
       </p>
-      <div className="mt-2 flex min-h-4 items-center gap-1.5 text-[10px] text-slate-400">
+      <div className="mt-2 flex min-h-4 items-center gap-1.5 text-[10px] text-slate-500">
         {typeof change === "number" && (
           <span
             className={`inline-flex items-center gap-0.5 font-semibold ${change >= 0 ? "text-emerald-700" : "text-rose-600"}`}
@@ -491,21 +491,21 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-6 pb-8">
-      <div className="relative overflow-hidden rounded-2xl border border-[#3e3f47] hover:border-[#56575E] bg-[#2c2e35] px-5 py-5 shadow-[0_4px_20px_rgba(83,41,54,.04)] sm:px-7 sm:py-6">
-        <div className="pointer-events-none absolute -right-10 -top-24 h-64 w-64 rounded-full bg-[#3d3f48]" />
-        <div className="pointer-events-none absolute right-32 top-16 h-28 w-28 rounded-full border border-[#56575E]" />
+      <div className="relative overflow-hidden rounded-2xl border border-[#F0DCE5] hover:border-[#D9A3BA] bg-[#FFFFFF] px-5 py-5 shadow-[0_4px_20px_rgba(83,41,54,.04)] sm:px-7 sm:py-6">
+        <div className="pointer-events-none absolute -right-10 -top-24 h-64 w-64 rounded-full bg-[#9D174D]" />
+        <div className="pointer-events-none absolute right-32 top-16 h-28 w-28 rounded-full border border-[#BE185D]" />
         <div className="relative flex flex-col justify-between gap-5 xl:flex-row xl:items-center">
           <div>
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="text-[10px] font-semibold uppercase tracking-[.16em] text-slate-400">
+              <span className="text-[10px] font-semibold uppercase tracking-[.16em] text-slate-500">
                 Business overview
               </span>
             </div>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-gray-200 sm:text-[30px]">
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#9D174D] sm:text-[30px]">
               Welcome back, {adminName}
             </h1>
-            <p className="mt-1 text-sm text-slate-400">
+            <p className="mt-1 text-sm text-slate-500">
               Here&apos;s what&apos;s happening across your business.
             </p>
             {data!.isDemoData && (
@@ -524,7 +524,7 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
                   if (event.target.value !== "custom")
                     setCustom(rangeFor(event.target.value));
                 }}
-                className="h-10 min-w-[168px] appearance-none rounded-lg border border-[#3e3f47] bg-[#2c2e35] pl-3 pr-9 text-xs font-medium text-slate-400 outline-none focus:border-[#398a88]"
+                className="h-10 min-w-[168px] appearance-none rounded-lg border border-[#D4D4D8] bg-[#FFFFFF] pl-3 pr-9 text-xs font-medium text-slate-500 outline-none focus:border-[#9D174D]"
               >
                 <option value="today">Today</option>
                 <option value="7d">Last 7 days</option>
@@ -552,7 +552,7 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
                       from: event.target.value,
                     }))
                   }
-                  className="h-10 w-[132px] bg-[#2c2e35] rounded-lg border border-[#3e3f47] px-2 outline-none text-[11px] text-slate-400 focus:border-[#398a88] focus:outline-none focus:ring-0"
+                  className="h-10 w-[132px] bg-[#fff] rounded-lg border border-[#D4D4D8] px-2 outline-none text-[11px] text-slate-500 focus:border-[#9D174D] focus:outline-none focus:ring-0"
                 />
                 <span className="text-slate-400">–</span>
                 <input
@@ -567,21 +567,21 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
                       to: event.target.value,
                     }))
                   }
-                  className="h-10 w-[132px] bg-[#2c2e35] rounded-lg border border-[#3e3f47] px-2 outline-none text-[11px] text-slate-400 focus:border-[#398a88] focus:outline-none focus:ring-0"
+                  className="h-10 w-[132px] bg-[#fff] rounded-lg border border-[#D4D4D8] px-2 outline-none text-[11px] text-slate-500 focus:border-[#9D174D] focus:outline-none focus:ring-0"
                 />
               </div>
             )}
             <button
               onClick={() => void load()}
               disabled={loading}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#3e3f47] bg-[#2c2e35] px-3 text-xs font-medium text-slate-400 transition hover:border-[#398a88] disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#398a88] bg-[#fff] px-3 text-xs font-medium text-slate-500 transition hover:border-[#398a88] disabled:opacity-50"
             >
               <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
           </div>
         </div>
-        <div className="relative mt-4 flex items-center gap-1.5 text-[10px] text-slate-400">
+        <div className="relative mt-4 flex items-center gap-1.5 text-[10px] text-slate-500">
           <CalendarDays size={12} />
           <span>
             {dateFormat.format(new Date(`${range.from}T12:00:00+05:30`))} –{" "}
@@ -606,14 +606,14 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
       <section>
         <div className="mb-3 flex items-end justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-slate-300">
+            <h2 className="text-sm font-semibold text-slate-600">
               At a glance
             </h2>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-slate-600">
               Current CRM totals and activity within the selected period
             </p>
           </div>
-          <span className="hidden text-[10px] text-slate-400 sm:block">
+          <span className="hidden text-[10px] text-slate-600 sm:block">
             Compared with the previous equivalent period
           </span>
         </div>
@@ -712,10 +712,10 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
 
       <section>
         <div className="mb-3">
-          <h2 className="text-sm font-semibold text-slate-300">
+          <h2 className="text-sm font-semibold text-slate-600">
             CRM analytics
           </h2>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-slate-600">
             Lead acquisition, pipeline health and priority across active records
           </p>
         </div>
@@ -956,10 +956,10 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
 
       <section>
         <div className="mb-3">
-          <h2 className="text-sm font-semibold text-slate-300">
+          <h2 className="text-sm font-semibold text-slate-600">
             Sales & operations
           </h2>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-slate-600">
             Issued invoice performance, order movement and stock health
           </p>
         </div>
@@ -1193,13 +1193,13 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
               Available = on hand − reserved − blocked
             </span>
           </div>
-          <div className="mt-6 border-t border-[#3e3f47] pt-4">
+          <div className="mt-6 border-t border-[#F0DCE5] pt-4">
             <div className="mb-3 flex items-center gap-2">
               <AlertTriangle size={15} className="text-amber-600" />
-              <h3 className="text-xs font-semibold text-slate-300">
+              <h3 className="text-xs font-semibold text-slate-500">
                 Low stock
               </h3>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-[10px] text-slate-500">
                 Configured reorder levels only
               </span>
             </div>
@@ -1245,7 +1245,7 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[530px] text-left">
               <thead>
-                <tr className="border-b border-[#3e3f47] text-[9px] uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-[#F0DCE5] text-[9px] uppercase tracking-wider text-slate-500">
                   <th className="pb-3 font-medium">Executive</th>
                   <th className="pb-3 text-right font-medium">Leads</th>
                   <th className="pb-3 text-right font-medium">Converted</th>
@@ -1258,24 +1258,24 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
                 {data!.sales.executives.slice(0, 8).map((executive) => (
                   <tr
                     key={executive.id}
-                    className="border-b border-[#3e3f47] last:border-0"
+                    className="border-b border-[#F0DCE5] last:border-0"
                   >
-                    <td className="py-3 text-xs font-medium text-slate-400">
+                    <td className="py-3 text-xs font-medium text-slate-500">
                       {executive.name}
                     </td>
-                    <td className="py-3 text-right text-xs text-slate-300">
+                    <td className="py-3 text-right text-xs text-slate-400">
                       {integer.format(executive.leads)}
                     </td>
-                    <td className="py-3 text-right text-xs text-slate-300">
+                    <td className="py-3 text-right text-xs text-slate-400">
                       {integer.format(executive.converted)}
                     </td>
-                    <td className="py-3 text-right text-xs font-medium text-slate-400">
+                    <td className="py-3 text-right text-xs font-medium text-slate-500">
                       {executive.conversionRate.toFixed(1)}%
                     </td>
-                    <td className="py-3 text-right text-xs text-slate-300">
+                    <td className="py-3 text-right text-xs text-slate-400">
                       {integer.format(executive.orders)}
                     </td>
-                    <td className="py-3 text-right text-xs font-medium text-slate-400">
+                    <td className="py-3 text-right text-xs font-medium text-slate-500">
                       {money(executive.invoiced)}
                     </td>
                   </tr>
@@ -1429,7 +1429,7 @@ export default function AdminDashboard({ adminName }: { adminName: string }) {
 
 function Empty({ text }: { text: string }) {
   return (
-    <div className="grid h-full min-h-[100px] place-items-center text-center text-xs text-slate-400">
+    <div className="grid h-full min-h-[100px] place-items-center text-center text-xs text-slate-500">
       {text}
     </div>
   );
@@ -1467,7 +1467,7 @@ function InventoryStat({
   icon: typeof Package;
 }) {
   return (
-    <div className="rounded-xl border border-[#3e3f47] hover:border-[#398a88] bg-[#2c2e35] p-3 transition">
+    <div className="rounded-xl border border-[#D9A3BA] hover:border-[#9D174D] bg-[#fff] p-3 transition">
       <div className="flex items-center justify-between">
         <span className="text-[9px] font-medium text-slate-500">{label}</span>
         <Icon size={14} className="text-slate-400" />
@@ -1495,19 +1495,19 @@ function StatusList({
         <Link
           key={status}
           href={href}
-          className="rounded-xl border border-[#3e3f47] bg-[#2c2e35] p-3 transition hover:border-[#398a88]"
+          className="rounded-xl border border-[#D9A3BA] bg-[#fff] p-3 transition hover:border-[#9D174D]"
         >
           <div className="flex items-center justify-between">
             <Icon
               size={14}
-              className={index === 2 ? "text-emerald-500" : "text-slate-300"}
+              className={index === 2 ? "text-emerald-500" : "text-slate-600"}
             />
-            <ArrowRight size={12} className="text-slate-300" />
+            <ArrowRight size={12} className="text-slate-600" />
           </div>
-          <p className="mt-3 text-xl font-semibold text-slate-300">
+          <p className="mt-3 text-xl font-semibold text-slate-600">
             {integer.format(values[status] ?? 0)}
           </p>
-          <p className="mt-1 text-[9px] font-medium text-slate-400">
+          <p className="mt-1 text-[9px] font-medium text-slate-500">
             {titleCase(status)}
           </p>
         </Link>

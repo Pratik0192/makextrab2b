@@ -126,8 +126,8 @@ export default function SalesOrders() {
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-2xl font-semibold text-slate-200">Sales Orders</h2>
-            <p className="text-sm text-slate-400">Orders created directly for customers</p>
+            <h2 className="text-2xl font-semibold text-[#9D174D]">Sales Orders</h2>
+            <p className="text-sm text-slate-600">Orders created directly for customers</p>
           </div>
           <Link 
             href={`${base}/orders/create`} 
@@ -138,14 +138,14 @@ export default function SalesOrders() {
         </div>
 
         <input
-          className="rounded-full w-[40%] border border-[#3e3f47] focus:border-[#56575E] focus:outline-none focus:ring-0 bg-[#2c2e35] px-3 py-2 text-gray-200"
+          className="rounded-full w-[40%] border border-[#D4D4D8] focus:border-[#9D174D] focus:outline-none focus:ring-0 bg-[#fff] px-3 py-2 text-[#9D174D]"
           placeholder="Search order or customer"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
-        <div className="overflow-x-auto rounded-xl border border-[#56575E] bg-[#2c2e35]">
+        <div className="overflow-x-auto rounded-xl border border-[#D9A3BA] bg-[#fff]">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-[#56575E] bg-[#2c2e35] text-xs text-slate-200">
+            <thead className="border-b border-[#D9A3BA] bg-[#fff] text-xs text-slate-700">
               <tr>
                 {[
                   "Order",
@@ -169,7 +169,7 @@ export default function SalesOrders() {
                     .includes(q.toLowerCase()),
                 )
                 .map((i) => (
-                  <tr key={i.id} className="border-b border-[#56575E] last:border-0 text-slate-300">
+                  <tr key={i.id} className="border-b border-[#D9A3BA] last:border-0 text-slate-600">
                     <td className="p-3">
                       <Link
                         className="font-medium text-pink-600 underline"
@@ -223,11 +223,11 @@ export default function SalesOrders() {
     <section className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <Link className="text-sm text-pink-500 underline" href={`${base}/orders`}>
+          <Link className="text-sm text-pink-600 underline" href={`${base}/orders`}>
             Sales Orders
           </Link>
-          <h2 className="mt-1 text-2xl font-semibold text-slate-200">{record.orderNumber}</h2>
-          <p className="text-sm text-slate-400">{record.status}</p>
+          <h2 className="mt-1 text-2xl font-semibold text-[#9D174D]">{record.orderNumber}</h2>
+          <p className="text-sm text-slate-600">{record.status}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {["DRAFT", "REJECTED"].includes(record.status) && (
@@ -286,7 +286,7 @@ export default function SalesOrders() {
               <button
                 disabled={busy}
                 onClick={() => void action("HOLD")}
-                className="rounded border border-[#398a88] text-gray-400 px-3 py-2 text-sm"
+                className="rounded border border-[#D9A3BA] text-gray-500 px-3 py-2 text-sm"
               >
                 Put on hold
               </button>
@@ -304,12 +304,12 @@ export default function SalesOrders() {
       </div>
       {canApprove && warehouses.length > 0 && (
         <div className="max-w-2xl">
-          <label className="block text-sm text-gray-500">
+          <label className="block text-sm text-gray-600">
             Warehouse for approval reservation
             <select
               value={warehouseId}
               onChange={(e) => setWarehouseId(e.target.value)}
-              className="mt-1 block w-full rounded-full border border-[#3e3f47] bg-[#2c2e35] focus:border-[#56575E] focus:outline-none focus:ring-0 p-2"
+              className="mt-1 block w-full rounded-full border border-[#D4D4D8] bg-[#fff] focus:border-[#9D174D] focus:outline-none focus:ring-0 p-2"
             >
               <option value="">Choose warehouse</option>
               {warehouses.map((w) => (
@@ -352,7 +352,7 @@ export default function SalesOrders() {
         </p>
       )}
       <div className="grid gap-4 md:grid-cols-2">
-        <article className="rounded-lg border border-[#3e3f47] hover:border-[#56575E] bg-[#2c2e35] p-5">
+        <article className="rounded-lg border border-[#F0DCE5] hover:border-[#D9A3BA] bg-[#fff] p-5">
           <h3 className="font-semibold">Customer and delivery</h3>
           <p className="mt-2">
             {record.customer.businessName} · {record.customer.customerCode}
@@ -372,7 +372,7 @@ export default function SalesOrders() {
             {record.deliveryInstructions || "No delivery instructions"}
           </p>
         </article>
-        <article className="rounded-lg border border-[#3e3f47] hover:border-[#56575E] bg-[#2c2e35] p-5">
+        <article className="rounded-lg border border-[#F0DCE5] hover:border-[#D9A3BA] bg-[#fff] p-5">
           <h3 className="font-semibold">Order value</h3>
           <p className="mt-3 text-sm">
             Subtotal ₹
@@ -408,14 +408,14 @@ export default function SalesOrders() {
           </p>
         </article>
       </div>
-      <article className="grid gap-3 rounded-lg border border-[#3e3f47] hover:border-[#56575E] bg-[#2c2e35] p-5 text-sm sm:grid-cols-4">
+      <article className="grid gap-3 rounded-lg border border-[#F0DCE5] hover:border-[#D9A3BA] bg-[#fff] p-5 text-sm sm:grid-cols-4">
         <div>
-          <p className="text-xs text-slate-400">Picking</p>
-          <p className="text-slate-300">{record.pickingList?.status ?? "NOT_STARTED"}</p>
+          <p className="text-xs text-slate-600">Picking</p>
+          <p className="text-slate-500">{record.pickingList?.status ?? "NOT_STARTED"}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-400">Packing</p>
-          <p className="text-slate-300">
+          <p className="text-xs text-slate-600">Packing</p>
+          <p className="text-slate-500">
             {record.packingRecords.some((x: any) => x.status === "COMPLETED")
               ? "COMPLETED"
               : record.packingRecords.length
@@ -424,8 +424,8 @@ export default function SalesOrders() {
           </p>
         </div>
         <div>
-          <p className="text-xs text-slate-400">Dispatches</p>
-          <p>
+          <p className="text-xs text-slate-600">Dispatches</p>
+          <p className=" text-slate-500">
             {
               record.dispatches.filter((x: any) => x.status === "CONFIRMED")
                 .length
@@ -434,19 +434,19 @@ export default function SalesOrders() {
           </p>
         </div>
         <div>
-          <p className="text-xs text-slate-400">Latest delivery</p>
-          <p>{record.dispatches.at(-1)?.deliveryStatus ?? "NOT_DISPATCHED"}</p>
+          <p className="text-xs text-slate-600">Latest delivery</p>
+          <p className=" text-slate-500">{record.dispatches.at(-1)?.deliveryStatus ?? "NOT_DISPATCHED"}</p>
         </div>
       </article>
       {isAdmin &&
         record.dispatches.some((x: any) => x.status === "CONFIRMED") && (
-          <article className="rounded-lg border border-[#3e3f47] hover:border-[#56575E] bg-[#2c2e35] p-5">
-            <h3 className="font-semibold text-slate-300">Dispatch invoices</h3>
+          <article className="rounded-lg border border-[#F0DCE5] hover:border-[#D9A3BA] bg-[#fff] p-5">
+            <h3 className="font-semibold text-slate-800">Dispatch invoices</h3>
             {record.dispatches
               .filter((x: any) => x.status === "CONFIRMED")
               .map((d: any) => (
-                <div key={d.id} className="mt-3 border-t border-[#3e3f47] pt-3">
-                  <p className="text-sm text-slate-400">
+                <div key={d.id} className="mt-3 border-t border-[#F0DCE5] pt-3">
+                  <p className="text-sm text-slate-500">
                     {d.reference} ·{" "}
                     {d.invoice?.invoiceNumber ??
                       (d.invoice ? "Draft invoice" : "Not invoiced")}
@@ -459,10 +459,10 @@ export default function SalesOrders() {
               ))}
           </article>
         )}
-      <div className="overflow-x-auto rounded-lg border border-[#3e3f47] hover:border-[#56575E] bg-[#2c2e35]">
+      <div className="overflow-x-auto rounded-lg border border-[#F0DCE5] hover:border-[#D9A3BA] bg-[#fff]">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-[#3e3f47] bg-[#2c2e35] text-xs">
-            <tr className="text-slate-300">
+          <thead className="border-b border-[#F0DCE5] bg-[#fff] text-xs">
+            <tr className="text-slate-600">
               {[
                 "Product",
                 "SKU",
@@ -479,7 +479,7 @@ export default function SalesOrders() {
           </thead>
           <tbody>
             {record.items.map((i: any) => (
-              <tr key={i.id} className="border-b border-[#3e3f47] text-slate-400">
+              <tr key={i.id} className="border-b border-[#F0DCE5] text-slate-500">
                 <td className="p-3">{i.productNameSnapshot}</td>
                 <td className="p-3">{i.skuSnapshot}</td>
                 <td className="p-3">{i.quantity}</td>
@@ -506,11 +506,11 @@ export default function SalesOrders() {
           </tbody>
         </table>
       </div>
-      <article className="rounded-lg border border-[#3e3f47] hover:border-[#56575E] bg-[#2c2e35] p-5">
-        <h3 className="font-semibold text-slate-300">Reservation history</h3>
+      <article className="rounded-lg border border-[#F0DCE5] hover:border-[#D9A3BA] bg-[#fff] p-5">
+        <h3 className="font-semibold text-slate-800">Reservation history</h3>
         {record.reservations.length ? (
           record.reservations.map((r: any) => (
-            <p key={r.id} className="mt-2 border-b border-[#3e3f47] text-slate-400 pb-2 text-sm">
+            <p key={r.id} className="mt-2 border-b border-[#F0DCE5] text-slate-600 pb-2 text-sm">
               {r.product.name} · {r.warehouse.name} · {r.status} · qty{" "}
               {r.quantity}
               {r.shortageQuantity ? ` · shortage ${r.shortageQuantity}` : ""}
@@ -523,10 +523,10 @@ export default function SalesOrders() {
           </p>
         )}
       </article>
-      <article className="rounded-lg border border-[#3e3f47] hover:border-[#56575E] bg-[#2c2e35] p-5">
-        <h3 className="font-semibold text-slate-300">Activity</h3>
+      <article className="rounded-lg border border-[#F0DCE5] hover:border-[#D9A3BA] bg-[#fff] p-5">
+        <h3 className="font-semibold text-slate-800">Activity</h3>
         {record.events.map((event: any) => (
-          <p key={event.id} className="mt-2 text-sm text-slate-400">
+          <p key={event.id} className="mt-2 text-sm text-slate-600">
             <span className="font-medium">
               {event.action.replaceAll("_", " ")}
             </span>{" "}
