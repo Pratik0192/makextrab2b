@@ -278,7 +278,7 @@ export default function AdminShell({
           href={user.role === "SALES_EXECUTIVE" ? "/admin/leads" : "/admin"}
           className="block text-[13px] font-bold tracking-[.15em] text-pink-600"
         >
-          NEXTRA WHOLESALE
+          MAKEXTRA WHOLESALE
         </Link>
         <p className="mt-1 text-[10px] tracking-wide text-slate-400">
           Business Management System
@@ -353,7 +353,7 @@ export default function AdminShell({
             </button>
             <div>
               <p className="text-[10px] text-slate-500">
-                Nextra Wholesale <span className="px-1">/</span> Administration
+                MAKEXTRA Wholesale <span className="px-1">/</span> Administration
               </p>
               <h1 className="truncate text-[15px] font-semibold text-slate-600">
                 {pageTitle}

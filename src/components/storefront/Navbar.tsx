@@ -24,7 +24,7 @@ export default function Navbar() {
       </div>
       <header className="relative z-20 border-b border-[#e9e2d9] bg-[#fbf9f5] text-[#342424]">
         <div className="mx-auto flex h-[76px] max-w-[1440px] items-center justify-between px-5 md:px-10 lg:px-14">
-          <Link href="/" aria-label="Nextra Wholesale home" className="flex items-center gap-2.5 text-[#3e2424]">
+          <Link href="/" aria-label="Makextra Wholesale home" className="flex items-center gap-2.5 text-[#3e2424]">
             <span className="grid h-10 w-10 place-items-center rounded-full border border-[#b28b52]/70 font-serif text-lg text-[#b28b52]">N</span>
             <span className="leading-none"><span className="block font-serif text-[21px] tracking-[.04em]">Nextra</span><span className="mt-1 block text-[8px] font-medium uppercase tracking-[.31em] opacity-65">Wholesale · India</span></span>
           </Link>
