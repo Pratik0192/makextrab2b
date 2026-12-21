@@ -11,7 +11,7 @@ import { toast } from "sonner";
 export default function EmployeeWorkspaceShell({ user, children }: { user: AuthenticatedUser; children: React.ReactNode }) {
   const pathname = usePathname(); const router = useRouter(); const [busy, setBusy] = useState(false);
   const links = [
-    { href: "/employee/dashboard", label: "Employee dashboard", icon: LayoutDashboard },
+    // { href: "/employee/dashboard", label: "Employee dashboard", icon: LayoutDashboard },
     { href: "/employee/hrms", label: "My HRMS & attendance", icon: Users },
     ...(user.role === "SUPER_ADMIN" ? [{ href: "/admin/hrms", label: "HRMS administration", icon: Users }] : []),
     ...(user.role === "SALES_EXECUTIVE" ? [

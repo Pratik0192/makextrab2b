@@ -31,6 +31,32 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const day = () =>
   new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
+function isMobileViewport() {
+  return (
+    window.matchMedia("(max-width: 767px)").matches ||
+    window.matchMedia("(pointer: coarse)").matches
+  );
+}
+
+function cameraConstraints(): MediaTrackConstraints {
+  const mobile = isMobileViewport();
+  const portrait = mobile && window.innerHeight > window.innerWidth;
+  if (portrait) {
+    return {
+      facingMode: "user",
+      width: { ideal: 720 },
+      height: { ideal: 1280 },
+      aspectRatio: { ideal: 9 / 16 },
+    };
+  }
+  return {
+    facingMode: "user",
+    width: { ideal: 1280 },
+    height: { ideal: 720 },
+    ...(mobile ? { aspectRatio: { ideal: 16 / 9 } } : {}),
+  };
+}
+
 function capture(video: HTMLVideoElement): Promise<File> {
   const canvas = document.createElement("canvas");
   canvas.width = video.videoWidth;
@@ -118,12 +144,17 @@ export default function AttendanceCapture() {
     [capturedFacePreview, setCapturedFacePreview] = useState<string | null>(
       null,
     );
+  const [capturedDimensions, setCapturedDimensions] = useState({
+    width: 1280,
+    height: 720,
+  });
   const previewUrlRef = useRef<string | null>(null);
   const [correctionMessage, setCorrectionMessage] = useState(""),
     [correctionBusy, setCorrectionBusy] = useState(false);
   const [phase, setPhase] = useState<"idle" | "camera" | "verifying">("idle"),
     [guide, setGuide] = useState("Open the camera when you are ready."),
     [error, setError] = useState("");
+  const [portraitPreview, setPortraitPreview] = useState(false);
   const [landmarkerReady, setLandmarkerReady] = useState(false),
     [loading, setLoading] = useState(true);
 
@@ -152,7 +183,16 @@ export default function AttendanceCapture() {
   }
   useEffect(() => {
     void load();
+    const updatePreviewOrientation = () =>
+      setPortraitPreview(
+        isMobileViewport() && window.innerHeight > window.innerWidth,
+      );
+    updatePreviewOrientation();
+    window.addEventListener("resize", updatePreviewOrientation);
+    window.addEventListener("orientationchange", updatePreviewOrientation);
     return () => {
+      window.removeEventListener("resize", updatePreviewOrientation);
+      window.removeEventListener("orientationchange", updatePreviewOrientation);
       void stopCamera();
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     };
@@ -178,14 +218,27 @@ export default function AttendanceCapture() {
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => resolve()),
       );
-      const media = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: "user",
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-      });
+      const requested = cameraConstraints();
+      let media: MediaStream;
+      try {
+        media = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: requested,
+        });
+      } catch (constraintError) {
+        const name = (constraintError as DOMException)?.name;
+        if (
+          name !== "OverconstrainedError" &&
+          name !== "ConstraintNotSatisfiedError" &&
+          name !== "TypeError"
+        ) {
+          throw constraintError;
+        }
+        media = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: "user" },
+        });
+      }
       streamRef.current = media;
       if (videoRef.current) {
         videoRef.current.srcObject = media;
@@ -217,6 +270,7 @@ export default function AttendanceCapture() {
     previewUrlRef.current = null;
     setCapturedFacePreview(null);
     setCapturedFace(null);
+    setCapturedDimensions({ width: 1280, height: 720 });
   }
 
   function retakeFace() {
@@ -244,6 +298,10 @@ export default function AttendanceCapture() {
         setError(guidanceError);
         return;
       }
+      setCapturedDimensions({
+        width: videoRef.current.videoWidth || 1280,
+        height: videoRef.current.videoHeight || 720,
+      });
       const image = await capture(videoRef.current);
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
       previewUrlRef.current = URL.createObjectURL(image);
@@ -381,18 +439,28 @@ export default function AttendanceCapture() {
       )}
       {phase !== "idle" && (
         <div className="mt-4 space-y-3">
-          <video
-            ref={videoRef}
-            playsInline
-            muted
-            className={`mx-auto max-h-80 w-full rounded-lg bg-black ${capturedFace ? "hidden" : ""}`}
-          />
+          {!capturedFace && (
+            <div
+              className={`mx-auto w-full min-w-0 overflow-hidden rounded-xl border-8 border-[#9D174D] bg-black shadow-[0_0_12px_rgba(59,130,246,0.25)] ${
+                portraitPreview
+                  ? "aspect-[3/4] max-h-[70svh]"
+                  : "aspect-video max-h-80"
+              }`}
+            >
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="h-full w-full object-contain"
+              />
+            </div>
+          )}
           {capturedFacePreview && (
             <Image
               src={capturedFacePreview}
               alt="Captured attendance face photo"
-              width={1280}
-              height={720}
+              width={capturedDimensions.width}
+              height={capturedDimensions.height}
               unoptimized
               className="mx-auto max-h-80 w-full rounded-lg bg-black object-contain"
             />
@@ -416,19 +484,31 @@ export default function AttendanceCapture() {
                 </button>
                 <button
                   onClick={() => void submit()}
-                  className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white"
+                  className="w-full rounded-lg bg-[#9D174D] px-5 py-3 font-semibold text-white"
                 >
                   Verify &amp; {isCheckedIn ? "Check Out" : "Check In"}
                 </button>
               </div>
             ) : (
-              <button
-                disabled={!landmarkerReady}
-                onClick={() => void captureFace()}
-                className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50"
-              >
-                Capture face photo
-              </button>
+              <div className="space-y-2">
+                <button
+                  disabled={!landmarkerReady}
+                  onClick={() => void captureFace()}
+                  className="w-full rounded-lg bg-[#9D174D] px-5 py-3 font-semibold text-white disabled:opacity-50"
+                >
+                  Capture face photo
+                </button>
+                <button
+                  onClick={() => {
+                    void stopCamera();
+                    setPhase("idle");
+                    setGuide("Open the camera when you are ready.");
+                  }}
+                  className="w-full rounded-lg border px-5 py-3 font-semibold"
+                >
+                  Close camera
+                </button>
+              </div>
             ))}
         </div>
       )}
@@ -436,7 +516,7 @@ export default function AttendanceCapture() {
         <button
           disabled={loading}
           onClick={() => void startCamera()}
-          className="mt-4 min-h-12 w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50"
+          className="mt-4 min-h-12 w-full rounded-lg bg-[#9D174D] px-5 py-3 font-semibold text-white disabled:opacity-50"
         >
           {isCheckedIn ? "Check Out" : "Check In"}
         </button>
