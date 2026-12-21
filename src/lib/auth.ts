@@ -1,9 +1,11 @@
-import bcrypt from "bcryptjs";
 import jwt, { type JwtPayload } from "jsonwebtoken";
 import { cookies } from "next/headers";
 import type { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import type { AuthenticatedUser } from "@/types/auth";
+import { hashPassword, verifyPassword } from "@/lib/password";
+
+export { hashPassword, verifyPassword } from "@/lib/password";
 
 export const AUTH_COOKIE_NAME = "nextra_admin_session";
 export const AUTH_SESSION_SECONDS = 8 * 60 * 60;
@@ -28,21 +30,10 @@ export function getSessionCookieOptions() {
   };
 }
 
-export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 12);
-}
-
-export async function verifyPassword(
-  password: string,
-  passwordHash: string,
-): Promise<boolean> {
-  return bcrypt.compare(password, passwordHash);
-}
-
-const dummyPasswordHash = bcrypt.hash("nextra-invalid-account-check", 12);
+const dummyPasswordHash = hashPassword("nextra-invalid-account-check");
 
 export async function verifyUnknownAccountPassword(password: string): Promise<void> {
-  await bcrypt.compare(password, await dummyPasswordHash);
+  await verifyPassword(password, await dummyPasswordHash);
 }
 
 export function createAuthToken(user: Pick<AuthenticatedUser, "id" | "email" | "role">): string {

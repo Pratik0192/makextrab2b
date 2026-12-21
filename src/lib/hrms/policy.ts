@@ -4,6 +4,10 @@ export function isHrmsEmployeeRole(role: string): boolean {
   return (HRMS_SELF_SERVICE_ROLES as readonly string[]).includes(role);
 }
 
+export function canManageEmployeePasswords(role: string): boolean {
+  return role === "SUPER_ADMIN";
+}
+
 export function canAccessEmployee(user: { id: string; role: string }, employee: { userId: string | null }): boolean {
   return user.role === "SUPER_ADMIN" || employee.userId === user.id;
 }

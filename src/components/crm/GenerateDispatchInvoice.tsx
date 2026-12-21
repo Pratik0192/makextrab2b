@@ -80,7 +80,7 @@ export default function GenerateDispatchInvoice({
   if (existingInvoiceId)
     return (
       <a
-        className="text-sm underline text-pink-500"
+        className="text-sm underline text-pink-600"
         href={`/admin/invoices/${existingInvoiceId}`}
       >
         View invoice

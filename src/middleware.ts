@@ -38,8 +38,9 @@ export async function middleware(request: NextRequest) {
   const isSalesPage = pathname === "/sales" || pathname.startsWith("/sales/");
   const isClientRequest = pathname.startsWith("/client");
   const isEmployeeHrms = pathname === "/employee/hrms" || pathname.startsWith("/employee/hrms/");
+  const isEmployeeDashboard = pathname === "/employee/dashboard" || pathname.startsWith("/employee/dashboard/");
 
-  if (isEmployeeHrms) {
+  if (isEmployeeHrms || isEmployeeDashboard) {
     const token = request.cookies.get(ADMIN_COOKIE)?.value;
     if (!token) return denyAdminRequest(request);
     try {
@@ -106,5 +107,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*", "/api/admin/:path*", "/api/invoices/:path*", "/api/credit-notes/:path*", "/sales", "/sales/:path*", "/client", "/client/:path*", "/employee/hrms", "/employee/hrms/:path*"],
+  matcher: ["/admin", "/admin/:path*", "/api/admin/:path*", "/api/invoices/:path*", "/api/credit-notes/:path*", "/sales", "/sales/:path*", "/client", "/client/:path*", "/employee/hrms", "/employee/hrms/:path*", "/employee/dashboard", "/employee/dashboard/:path*"],
 };

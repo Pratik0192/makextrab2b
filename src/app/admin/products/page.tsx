@@ -2,8 +2,6 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Check,
-  ChevronsUpDown,
   ArrowDown,
   ArrowUp,
   ImagePlus,
@@ -39,12 +37,7 @@ import {
 import { listCategories } from "@/services/category.service";
 import { listCollections } from "@/services/collection.service";
 import api from "@/lib/axios";
-import { Button } from "@/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { HsnCodeSelect, type HsnOption } from "@/components/common/HsnCodeSelect";
 import type { Category } from "@/types/category";
 import type { Collection } from "@/types/collection";
 import type {
@@ -61,8 +54,8 @@ const ACCEPTED_TYPES: Record<string, string> = {
   ".webp": "image/webp",
 };
 const inputClass =
-  "h-10 w-full rounded-full border border-[#3e3f47] bg-[#2c2e35] px-3 text-gray-200 text-sm outline-none focus:border-[#398a88] text-gray-400";
-const labelClass = "mb-1.5 block text-xs font-medium text-slate-400";
+  "h-10 w-full rounded-full border border-[#D4D4D8] bg-[#fff] px-3 text-gray-400 text-sm outline-none focus:border-[#BE185D] text-gray-600";
+const labelClass = "mb-1.5 block text-xs font-medium text-[#9D174D]";
 
 type DraftImage = {
   key: string;
@@ -70,160 +63,6 @@ type DraftImage = {
   existing?: AdminProductImage;
   preview: string;
 };
-
-type HsnOption = {
-  id: string;
-  code: string;
-  description: string | null;
-  isActive: boolean;
-};
-
-function HsnCodeSelect({
-  value,
-  options,
-  selectedFallback,
-  loading,
-  error,
-  onChange,
-  onRetry,
-}: {
-  value: string | null | undefined;
-  options: HsnOption[];
-  selectedFallback?: HsnOption | null;
-  loading: boolean;
-  error: string;
-  onChange: (id: string | null) => void;
-  onRetry: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const selected =
-    options.find((option) => option.id === value) ??
-    (selectedFallback?.id === value ? selectedFallback : null);
-  const filtered = options.filter((option) =>
-    (option.code + " " + (option.description ?? ""))
-      .toLowerCase()
-      .includes(query.toLowerCase()),
-  );
-  return (
-    <div className="sm:col-span-2 lg:col-span-1">
-      <span className={labelClass}>HSN Code</span>
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setQuery("");
-        }}
-      >
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            aria-label="Select HSN code"
-            aria-expanded={open}
-            className="h-10 w-full justify-between rounded-full border-[#3e3f47] bg-[#2c2e35] px-3 text-left font-normal text-gray-600 hover:border-[#398a88] hover:bg-[#2c2e35] focus:bg-[#2c2e35]"
-          >
-            <span className="truncate text-slate-400">
-              {selected
-                ? selected.code +
-                  (selected.description ? " · " + selected.description : "") +
-                  (!selected.isActive ? " · Inactive (current)" : "")
-                : loading
-                  ? "Loading HSN codes…"
-                  : "No HSN code selected"}
-            </span>
-            <ChevronsUpDown size={15} className="ml-2 shrink-0 opacity-50 text-slate-400" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          className="w-[min(22rem,calc(100vw-2rem))] p-2 bg-[#2c2e35] border border-[#3e3f47] rounded-xl"
-        >
-          <input
-            autoFocus
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search code or description…"
-            className="mb-2 h-9 w-full rounded-xl border border-[#3e3f47] px-3 text-sm text-gray-200 outline-none focus:border-[#398a88] bg-[#2c2e35]"
-          />
-          {loading ? (
-            <p className="p-3 text-sm text-slate-500">Loading HSN/SAC codes…</p>
-          ) : error ? (
-            <div className="p-3 text-sm">
-              <p role="alert" className="text-rose-700">
-                {error}
-              </p>
-              <button
-                type="button"
-                onClick={onRetry}
-                className="mt-2 text-[#9D174D] underline"
-              >
-                Retry
-              </button>
-            </div>
-          ) : options.length === 0 ? (
-            <p className="p-3 text-sm text-slate-500">
-              No active HSN/SAC codes are configured. You can leave this field
-              blank.
-            </p>
-          ) : filtered.length === 0 ? (
-            <p className="p-3 text-sm text-slate-500">
-              No HSN/SAC codes match this search.
-            </p>
-          ) : (
-            <div className="max-h-60 overflow-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(null);
-                  setOpen(false);
-                }}
-                className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm text-gray-300 hover:bg-gray-700"
-              >
-                <span className="w-4" />
-                No HSN code{!value && <Check size={14} className="ml-auto" />}
-              </button>
-              {filtered.map((option) => (
-                <button
-                  type="button"
-                  key={option.id}
-                  onClick={() => {
-                    onChange(option.id);
-                    setOpen(false);
-                  }}
-                  className="flex w-full items-start gap-2 rounded px-2 py-2 text-left text-sm hover:bg-slate-700"
-                >
-                  <span className="w-4 pt-0.5">
-                    {option.id === value && <Check size={14} />}
-                  </span>
-                  <span>
-                    <span className="font-medium text-slate-300">{option.code}</span>
-                    {option.description && (
-                      <span className="block text-xs text-slate-400">
-                        {option.description}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </PopoverContent>
-      </Popover>
-      {error && (
-        <p role="alert" className="mt-1 text-xs text-rose-700">
-          {error}{" "}
-          <button type="button" onClick={onRetry} className="underline">
-            Retry
-          </button>
-        </p>
-      )}
-      <p className="mt-1 text-[10px] text-slate-500">
-        Optional. HSN tax details can also be managed in Product Tax Mapping.
-      </p>
-    </div>
-  );
-}
 
 function emptyForm(): CreateProductRequest {
   return {
@@ -717,7 +556,7 @@ export default function ProductsPage() {
             Catalogue management
           </p>
           <h2 className="mt-1 font-serif text-3xl text-[#b21b57]">Products</h2>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-slate-600">
             Manage product details, images and storefront visibility.
           </p>
         </div>
@@ -752,7 +591,7 @@ export default function ProductsPage() {
               setSearch(event.target.value);
             }}
             placeholder="Search by product name or SKU"
-            className="h-10 w-full text-gray-200 rounded-full bg-[#2c2e35] border border-[#3e3f47] pl-9 pr-3 text-sm outline-none focus:border-[#398a88]"
+            className="h-10 w-full text-[#9D174D] rounded-full bg-[#fff] border border-[#D4D4D8] pl-9 pr-3 text-sm outline-none focus:border-[#BE185D]"
           />
         </div>
         <select
@@ -801,10 +640,10 @@ export default function ProductsPage() {
           <option value="false">Inactive</option>
         </select>
       </div>
-      <div className="overflow-hidden rounded-xl border border-[#3e3f47] bg-[#2c2e35]">
+      <div className="overflow-hidden rounded-xl border border-[#D9A3BA] bg-[#fff]">
         <div className="overflow-x-auto no-scrollbar">
           <table className="w-full text-center text-sm">
-            <thead className="border-b bg-[#2c2e35] border-[#3e3f47] text-[11px] uppercase tracking-wide text-slate-300">
+            <thead className="border-b bg-[#fff] border-[#D9A3BA] text-[11px] uppercase tracking-wide text-slate-600">
               <tr>
                 <th className="px-4 py-3">Product</th>
                 <th className="px-4 py-3">SKU</th>
@@ -817,7 +656,7 @@ export default function ProductsPage() {
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#3e3f47]">
+            <tbody className="divide-y divide-[#D9A3BA]">
               {loading ? (
                 <tr>
                   <td
@@ -853,25 +692,25 @@ export default function ProductsPage() {
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            <div className="grid h-full place-items-center text-slate-300">
+                            <div className="grid h-full place-items-center text-slate-500">
                               <ImagePlus size={16} />
                             </div>
                           )}
                         </div>
                         <div>
-                          <p className="font-medium text-slate-200">
+                          <p className="font-medium text-slate-600">
                             {product.name}
                           </p>
-                          <p className="max-w-52 truncate text-xs text-slate-300">
+                          <p className="max-w-52 truncate text-xs text-slate-500">
                             {product.fabric || product.workOrDesign || "—"}
                           </p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-300">
+                    <td className="px-4 py-3 font-mono text-xs text-slate-500">
                       {product.sku}
                     </td>
-                    <td className="px-4 py-3 font-medium tabular-nums text-slate-300">
+                    <td className="px-4 py-3 font-medium tabular-nums text-slate-500">
                       {product.wholesalePrice === null ? (
                         <span className="text-amber-700">Not configured</span>
                       ) : (
@@ -882,21 +721,21 @@ export default function ProductsPage() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <p className="text-slate-300">{product.category.name}</p>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-slate-600">{product.category.name}</p>
+                      <p className="text-xs text-slate-500">
                         {product.collection?.name ?? "No collection"}
                       </p>
                     </td>
                     <td className="px-4 py-3">
-                      <p className="text-slate-300">{product.hsnSac?.code ?? "—"}</p>
-                      <p className="max-w-48 truncate text-xs text-slate-400">
+                      <p className="text-slate-500">{product.hsnSac?.code ?? "—"}</p>
+                      <p className="max-w-48 truncate text-xs text-slate-600">
                         {product.hsnSac?.description ?? "Not assigned"}
                       </p>
                     </td>
                     <td className="px-4 py-3">
                       {product.minimumOrderQuantity}
                       {product.packSize ? (
-                        <span className="text-xs text-slate-400">
+                        <span className="text-xs text-slate-600">
                           {" "}
                           / pack {product.packSize}
                         </span>
@@ -924,8 +763,8 @@ export default function ProductsPage() {
                         className={
                           "rounded-full px-2.5 py-1 text-[10px] font-medium " +
                           (product.isActive
-                            ? "bg-[#1F1F23] text-emerald-400"
-                            : "bg-[#1F1F23] text-slate-300")
+                            ? "text-[#1F1F23] bg-emerald-400"
+                            : "text-[#1F1F23] bg-slate-300")
                         }
                       >
                         {product.isActive ? "Active" : "Inactive"}
@@ -938,7 +777,7 @@ export default function ProductsPage() {
                           onClick={() => startEdit(product)}
                           title="Edit Product"
                           aria-label="Edit Product"
-                          className="text-slate-400 hover:text-[#9D174D] transition"
+                          className="text-slate-600 hover:text-[#9D174D] transition"
                         >
                           <Pencil size={16} />
                         </button>
@@ -949,7 +788,7 @@ export default function ProductsPage() {
                           }}
                           title="Price history"
                           aria-label="Price history"
-                          className="text-slate-400 hover:text-[#9D174D] transition"
+                          className="text-slate-600 hover:text-[#9D174D] transition"
                         >
                           <History size={16} />
                         </button>
@@ -958,7 +797,7 @@ export default function ProductsPage() {
                           onClick={() => setDeleteTarget(product)}
                           title="Delete / deactivate"
                           aria-label="Delete or deactivate product"
-                          className="text-slate-400 hover:text-rose-700 transition"
+                          className="text-slate-600 hover:text-rose-700 transition"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -971,7 +810,7 @@ export default function ProductsPage() {
             </tbody>
           </table>
         </div>
-        <div className="flex items-center justify-between border-t border-[#3e3f47] px-4 py-3 text-xs text-slate-500">
+        <div className="flex items-center justify-between border-t border-[#D9A3BA] px-4 py-3 text-xs text-slate-500">
           <span>
             Page {page} of {totalPages}
           </span>
@@ -980,7 +819,7 @@ export default function ProductsPage() {
               type="button"
               disabled={page <= 1 || loading}
               onClick={() => setPage((value) => value - 1)}
-              className="rounded-full border border-[#3e3f47] px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-full border border-[#D9A3BA] px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               Previous
             </button>
@@ -988,7 +827,7 @@ export default function ProductsPage() {
               type="button"
               disabled={page >= totalPages || loading}
               onClick={() => setPage((value) => value + 1)}
-              className="rounded-full border border-[#3e3f47] px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-full border border-[#D9A3BA] px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               Next
             </button>
@@ -997,7 +836,7 @@ export default function ProductsPage() {
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={closeDialog}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-1rem)] max-w-4xl overflow-y-auto no-scrollbar rounded-lg bg-[#1F1F23] border border-[#3e3f47] p-5 sm:p-7">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-1rem)] max-w-4xl overflow-y-auto no-scrollbar rounded-lg bg-[#fff] border border-[#D9A3BA] p-5 sm:p-7">
           <DialogHeader className="text-left">
             <p className="text-[10px] uppercase tracking-[.2em] text-[#b21b57]">
               Catalogue record
@@ -1216,7 +1055,7 @@ export default function ProductsPage() {
                   onChange={(event) =>
                     updateField("shortDescription", event.target.value)
                   }
-                  className="w-full rounded-md border border-[#3e3f47] bg-[#2c2e35] p-3 text-sm outline-none focus:border-[#398a88]"
+                  className="w-full rounded-md border border-[#D4D4D8] bg-[#fff] p-3 text-sm outline-none focus:border-[#BE185D]"
                 />
               </label>
               <label>
@@ -1228,7 +1067,7 @@ export default function ProductsPage() {
                   onChange={(event) =>
                     updateField("description", event.target.value)
                   }
-                  className="w-full rounded-md border border-[#3e3f47] bg-[#2c2e35] p-3 text-sm outline-none focus:border-[#398a88]"
+                  className="w-full rounded-md border border-[#D4D4D8] bg-[#fff] p-3 text-sm outline-none focus:border-[#BE185D]"
                 />
               </label>
             </div>
@@ -1308,7 +1147,7 @@ export default function ProductsPage() {
                 {error}
               </p>
             )}
-            <div className="flex justify-end gap-2 border-t border-[#56575E] pt-4">
+            <div className="flex justify-end gap-2 border-t border-[#D9A3BA] pt-4">
               <button
                 type="button"
                 onClick={() => closeDialog(false)}

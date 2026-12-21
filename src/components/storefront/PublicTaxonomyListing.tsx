@@ -35,7 +35,7 @@ export default function PublicTaxonomyListing({
           href="/"
           className="text-xs uppercase tracking-[.2em] text-[#8b555b]"
         >
-          Nextra Wholesale
+          Makextra Wholesale
         </Link>
         <h1 className="mt-8 font-serif text-4xl">{title}</h1>
         {error ? (

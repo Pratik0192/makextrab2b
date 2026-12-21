@@ -35,6 +35,16 @@ enum EmploymentType {
   INTERN
 }
 
+enum WeekDay {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
 enum EmployeeStatus {
   ONBOARDING
   ACTIVE
@@ -62,6 +72,131 @@ enum EmployeeDocumentType {
   EMPLOYMENT
   EDUCATION
   OTHER
+}
+
+enum FaceEnrollmentStatus {
+  IN_PROGRESS
+  PENDING_VERIFICATION
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  RE_ENROLLMENT_REQUIRED
+  REVOKED
+}
+
+enum FaceCheckStatus {
+  NOT_RUN
+  PENDING
+  PASSED
+  FAILED
+  UNAVAILABLE
+}
+
+enum FaceCaptureStep {
+  STRAIGHT
+  RIGHT
+  LEFT
+  UP
+  DOWN
+}
+
+enum FaceEnrollmentAuditAction {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  REENROLLMENT_REQUESTED
+  REENROLLMENT_REQUIRED
+  REVOKED
+  EVIDENCE_VIEWED
+  RAW_DATA_DELETED
+  VERIFICATION_FAILED
+}
+
+enum FaceCalibrationSessionStatus {
+  COLLECTING
+  ANALYZED
+  APPROVED_PENDING_CONFIGURATION
+  ACTIVE
+  CLOSED
+}
+
+enum FaceCalibrationSampleKind {
+  APPROVED_REFERENCE
+  CALIBRATION_CAPTURE
+}
+
+enum FaceCalibrationSampleStatus {
+  VALID
+  FAILED
+  DELETED
+}
+
+enum FaceCalibrationComparisonStatus {
+  VALID
+  FAILED
+}
+
+enum FaceCalibrationAuditAction {
+  SESSION_CREATED
+  CONSENT_GRANTED
+  SAMPLE_ACCEPTED
+  SAMPLE_REJECTED
+  CONSENT_WITHDRAWN
+  ANALYSIS_COMPLETED
+  THRESHOLD_APPROVED
+  CONFIGURATION_VERIFIED
+  SESSION_CLOSED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+}
+
+enum AttendanceVerificationStatus {
+  NOT_PERFORMED
+  PASSED
+  FAILED
+  UNAVAILABLE
+}
+
+enum AttendanceEventType {
+  CHECK_IN_SUCCESS
+  CHECK_OUT_SUCCESS
+  FACE_VERIFICATION_FAILED
+  CAMERA_CAPTURE_FAILED
+  DUPLICATE_ATTEMPT
+  ATTENDANCE_EXCEPTION
+  ATTENDANCE_CORRECTION_REQUESTED
+  ATTENDANCE_CORRECTION_APPROVED
+  ATTENDANCE_CORRECTION_REJECTED
+  EVIDENCE_VIEWED
+}
+
+enum AttendanceEvidenceType {
+  CHECK_IN_FACE
+  CHECK_IN_BACKGROUND
+  CHECK_OUT_FACE
+  CHECK_OUT_BACKGROUND
+}
+
+enum AttendanceExceptionType {
+  FACE_VERIFICATION_FAILURE
+  MISSING_PROFILE_PHOTO
+  INVALID_PROFILE_PHOTO
+  CAMERA_CAPTURE_FAILURE
+  INVALID_ATTENDANCE_SEQUENCE
+  DUPLICATE_ATTEMPT
+  MISSING_CHECK_OUT
+  STORAGE_FAILURE
+  MODEL_UNAVAILABLE
+  INVALID_MATCH_CONFIGURATION
+}
+
+enum AttendanceCorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum EmployeeExitType {
@@ -830,72 +965,81 @@ model BillingAuditEvent {
 }
 
 model User {
-  id                      String                      @id @default(uuid()) @db.Uuid
-  firstName               String
-  lastName                String
-  email                   String                      @unique
-  phone                   String?
-  passwordHash            String
-  activationTokenHash     String?                     @unique
-  activationExpiresAt     DateTime?
-  role                    UserRole
-  isActive                Boolean                     @default(true)
-  emailVerifiedAt         DateTime?
-  lastLoginAt             DateTime?
-  stockLedgerCreated      StockLedger[]
-  assignedLeads           Lead[]                      @relation("LeadAssignee")
-  leadAssignments         LeadAssignment[]            @relation("AssignmentAssignee")
-  assignmentsMade         LeadAssignment[]            @relation("AssignmentActor")
-  previousAssignments     LeadAssignment[]            @relation("AssignmentPrevious")
-  leadActivities          LeadActivity[]
-  convertedCustomers      Customer[]                  @relation("CustomerConverter")
-  assignedCustomers       Customer[]                  @relation("CustomerAssignee")
-  createdQuotations       Quotation[]                 @relation("QuotationCreator")
-  sentQuotations          Quotation[]                 @relation("QuotationSender")
-  assignedQuotations      Quotation[]                 @relation("QuotationAssignee")
-  quotationEvents         QuotationEvent[]            @relation("QuotationEventActor")
-  createdSalesOrders      SalesOrder[]                @relation("SalesOrderCreator")
-  assignedSalesOrders     SalesOrder[]                @relation("SalesOrderAssignee")
-  salesOrderEvents        SalesOrderEvent[]           @relation("SalesOrderEventActor")
-  createdReservations     SalesOrderReservation[]     @relation("ReservationCreator")
-  releasedReservations    SalesOrderReservation[]     @relation("ReservationReleaser")
-  createdPickingLists     PickingList[]               @relation("PickingListCreator")
-  pickedItems             PickingListItem[]           @relation("PickingItemActor")
-  packingRecords          PackingRecord[]             @relation("PackingRecordActor")
-  createdDispatches       Dispatch[]                  @relation("DispatchCreator")
-  confirmedDispatches     Dispatch[]                  @relation("DispatchConfirmer")
-  deliveryEvents          DeliveryStatusEvent[]       @relation("DeliveryStatusActor")
-  companySettingsUpdates  CompanySettings[]           @relation("CompanySettingsUpdater")
-  billingAuditEvents      BillingAuditEvent[]         @relation("BillingAuditActor")
-  customerAuditEvents     CustomerAuditEvent[]        @relation("CustomerAuditActor")
-  productPriceChanges     ProductPriceHistory[]       @relation("ProductPriceUpdater")
-  leadDocuments           LeadDocument[]
-  createdInvoices         Invoice[]                   @relation("InvoiceCreator")
-  issuedInvoices          Invoice[]                   @relation("InvoiceIssuer")
-  cancelledInvoices       Invoice[]                   @relation("InvoiceCanceller")
-  invoiceDocuments        InvoiceDocument[]
-  invoiceEvents           InvoiceEvent[]
-  recordedInvoicePayments InvoicePayment[]            @relation("InvoicePaymentRecorder")
-  reversedInvoicePayments InvoicePayment[]            @relation("InvoicePaymentReverser")
-  invoicePaymentEvents    InvoicePaymentEvent[]
-  createdCreditNotes      CreditNote[]                @relation("CreditNoteCreator")
-  issuedCreditNotes       CreditNote[]                @relation("CreditNoteIssuer")
-  creditNoteEvents        CreditNoteEvent[]
-  verificationUpdates     LeadVerificationCheck[]     @relation("VerificationUpdater")
-  leadFollowUps           LeadFollowUp[]              @relation("FollowUpAssignee")
-  followUpsCreated        LeadFollowUp[]              @relation("FollowUpCreator")
-  hrmsEmployees           Employee[]                  @relation("EmployeeUser")
-  hrmsEmployeesCreated    Employee[]                  @relation("EmployeeCreator")
-  hrmsDocumentsUploaded   EmployeeDocument[]          @relation("EmployeeDocumentUploader")
-  hrmsChangesMade         EmployeeAssignmentHistory[] @relation("EmployeeChangeActor")
-  hrmsEventsRecorded      EmployeeLifecycleEvent[]    @relation("EmployeeEventActor")
-  hrmsExitsRecorded       EmployeeExit[]              @relation("EmployeeExitRecorder")
-  hrmsClearancesUpdated   EmployeeExitClearance[]     @relation("EmployeeClearanceUpdater")
-  hrmsSettlementsRecorded EmployeeSettlement[]        @relation("EmployeeSettlementRecorder")
-  hrmsSettlementAudits    EmployeeSettlementAudit[]   @relation("EmployeeSettlementAuditActor")
-  hrmsSettlementsApproved EmployeeSettlement[]        @relation("EmployeeSettlementApprover")
-  createdAt               DateTime                    @default(now())
-  updatedAt               DateTime                    @updatedAt
+  id                              String                        @id @default(uuid()) @db.Uuid
+  firstName                       String
+  lastName                        String
+  email                           String                        @unique
+  phone                           String?
+  passwordHash                    String
+  activationTokenHash             String?                       @unique
+  activationExpiresAt             DateTime?
+  role                            UserRole
+  isActive                        Boolean                       @default(true)
+  emailVerifiedAt                 DateTime?
+  lastLoginAt                     DateTime?
+  stockLedgerCreated              StockLedger[]
+  assignedLeads                   Lead[]                        @relation("LeadAssignee")
+  leadAssignments                 LeadAssignment[]              @relation("AssignmentAssignee")
+  assignmentsMade                 LeadAssignment[]              @relation("AssignmentActor")
+  previousAssignments             LeadAssignment[]              @relation("AssignmentPrevious")
+  leadActivities                  LeadActivity[]
+  convertedCustomers              Customer[]                    @relation("CustomerConverter")
+  assignedCustomers               Customer[]                    @relation("CustomerAssignee")
+  createdQuotations               Quotation[]                   @relation("QuotationCreator")
+  sentQuotations                  Quotation[]                   @relation("QuotationSender")
+  assignedQuotations              Quotation[]                   @relation("QuotationAssignee")
+  quotationEvents                 QuotationEvent[]              @relation("QuotationEventActor")
+  createdSalesOrders              SalesOrder[]                  @relation("SalesOrderCreator")
+  assignedSalesOrders             SalesOrder[]                  @relation("SalesOrderAssignee")
+  salesOrderEvents                SalesOrderEvent[]             @relation("SalesOrderEventActor")
+  createdReservations             SalesOrderReservation[]       @relation("ReservationCreator")
+  releasedReservations            SalesOrderReservation[]       @relation("ReservationReleaser")
+  createdPickingLists             PickingList[]                 @relation("PickingListCreator")
+  pickedItems                     PickingListItem[]             @relation("PickingItemActor")
+  packingRecords                  PackingRecord[]               @relation("PackingRecordActor")
+  createdDispatches               Dispatch[]                    @relation("DispatchCreator")
+  confirmedDispatches             Dispatch[]                    @relation("DispatchConfirmer")
+  deliveryEvents                  DeliveryStatusEvent[]         @relation("DeliveryStatusActor")
+  companySettingsUpdates          CompanySettings[]             @relation("CompanySettingsUpdater")
+  billingAuditEvents              BillingAuditEvent[]           @relation("BillingAuditActor")
+  customerAuditEvents             CustomerAuditEvent[]          @relation("CustomerAuditActor")
+  productPriceChanges             ProductPriceHistory[]         @relation("ProductPriceUpdater")
+  leadDocuments                   LeadDocument[]
+  createdInvoices                 Invoice[]                     @relation("InvoiceCreator")
+  issuedInvoices                  Invoice[]                     @relation("InvoiceIssuer")
+  cancelledInvoices               Invoice[]                     @relation("InvoiceCanceller")
+  invoiceDocuments                InvoiceDocument[]
+  invoiceEvents                   InvoiceEvent[]
+  recordedInvoicePayments         InvoicePayment[]              @relation("InvoicePaymentRecorder")
+  reversedInvoicePayments         InvoicePayment[]              @relation("InvoicePaymentReverser")
+  invoicePaymentEvents            InvoicePaymentEvent[]
+  createdCreditNotes              CreditNote[]                  @relation("CreditNoteCreator")
+  issuedCreditNotes               CreditNote[]                  @relation("CreditNoteIssuer")
+  creditNoteEvents                CreditNoteEvent[]
+  verificationUpdates             LeadVerificationCheck[]       @relation("VerificationUpdater")
+  leadFollowUps                   LeadFollowUp[]                @relation("FollowUpAssignee")
+  followUpsCreated                LeadFollowUp[]                @relation("FollowUpCreator")
+  hrmsEmployees                   Employee[]                    @relation("EmployeeUser")
+  hrmsEmployeesCreated            Employee[]                    @relation("EmployeeCreator")
+  hrmsDocumentsUploaded           EmployeeDocument[]            @relation("EmployeeDocumentUploader")
+  hrmsChangesMade                 EmployeeAssignmentHistory[]   @relation("EmployeeChangeActor")
+  hrmsEventsRecorded              EmployeeLifecycleEvent[]      @relation("EmployeeEventActor")
+  hrmsExitsRecorded               EmployeeExit[]                @relation("EmployeeExitRecorder")
+  hrmsClearancesUpdated           EmployeeExitClearance[]       @relation("EmployeeClearanceUpdater")
+  hrmsSettlementsRecorded         EmployeeSettlement[]          @relation("EmployeeSettlementRecorder")
+  hrmsSettlementAudits            EmployeeSettlementAudit[]     @relation("EmployeeSettlementAuditActor")
+  hrmsSettlementsApproved         EmployeeSettlement[]          @relation("EmployeeSettlementApprover")
+  faceEnrollmentsReviewed         EmployeeFaceEnrollment[]      @relation("FaceEnrollmentReviewer")
+  faceEnrollmentsRevoked          EmployeeFaceEnrollment[]      @relation("FaceEnrollmentRevoker")
+  faceEnrollmentAudits            FaceEnrollmentAudit[]
+  faceCalibrationSessionsCreated  FaceCalibrationSession[]      @relation("FaceCalibrationCreator")
+  faceCalibrationSessionsApproved FaceCalibrationSession[]      @relation("FaceCalibrationApprover")
+  faceCalibrationSessionsVerified FaceCalibrationSession[]      @relation("FaceCalibrationConfigVerifier")
+  faceCalibrationAudits           FaceCalibrationAudit[]
+  attendanceEvents                AttendanceEvent[]             @relation("AttendanceEventActor")
+  attendanceCorrectionsReviewed   AttendanceCorrectionRequest[] @relation("AttendanceCorrectionReviewer")
+  createdAt                       DateTime                      @default(now())
+  updatedAt                       DateTime                      @updatedAt
 
   @@index([role])
   @@index([isActive])
@@ -926,47 +1070,74 @@ model Designation {
   @@index([isActive, name])
 }
 
+model Shift {
+  id                 String            @id @default(cuid())
+  name               String
+  code               String            @unique
+  startTime          String            @db.VarChar(5)
+  endTime            String            @db.VarChar(5)
+  gracePeriodMinutes Int               @default(30)
+  isActive           Boolean           @default(true)
+  employees          Employee[]
+  attendance         DailyAttendance[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([isActive, name])
+}
+
 model Employee {
-  id                     String                      @id @default(cuid())
-  employeeCode           String                      @unique
-  userId                 String?                     @db.Uuid
-  user                   User?                       @relation("EmployeeUser", fields: [userId], references: [id], onDelete: SetNull)
-  firstName              String
-  lastName               String
-  profilePhotoDocumentId String?                     @unique
-  profilePhotoDocument   EmployeeDocument?           @relation("EmployeeProfilePhoto", fields: [profilePhotoDocumentId], references: [id], onDelete: SetNull)
-  gender                 EmployeeGender?
-  mobile                 String?
-  email                  String?
-  address                String?
-  joiningDate            DateTime
-  departmentId           String?
-  department             Department?                 @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  designationId          String?
-  designation            Designation?                @relation(fields: [designationId], references: [id], onDelete: SetNull)
-  employmentType         EmploymentType
-  reportingManagerId     String?
-  reportingManager       Employee?                   @relation("EmployeeManager", fields: [reportingManagerId], references: [id], onDelete: SetNull)
-  directReports          Employee[]                  @relation("EmployeeManager")
-  workLocation           String?
-  shiftAssignment        String?
-  weeklyOff              String?
-  emergencyContactName   String?
-  emergencyRelationship  String?
-  emergencyMobile        String?
-  emergencyAddress       String?
-  status                 EmployeeStatus              @default(ONBOARDING)
-  archivedAt             DateTime?
-  createdById            String                      @db.Uuid
-  createdBy              User                        @relation("EmployeeCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  onboarding             EmployeeOnboarding?
-  documents              EmployeeDocument[]          @relation("EmployeeDocuments")
-  history                EmployeeAssignmentHistory[]
-  lifecycleEvents        EmployeeLifecycleEvent[]
-  exit                   EmployeeExit?
-  settlement             EmployeeSettlement?
-  createdAt              DateTime                    @default(now())
-  updatedAt              DateTime                    @updatedAt
+  id                          String                          @id @default(cuid())
+  employeeCode                String                          @unique
+  userId                      String?                         @db.Uuid
+  user                        User?                           @relation("EmployeeUser", fields: [userId], references: [id], onDelete: SetNull)
+  firstName                   String
+  lastName                    String
+  profilePhotoDocumentId      String?                         @unique
+  profilePhotoDocument        EmployeeDocument?               @relation("EmployeeProfilePhoto", fields: [profilePhotoDocumentId], references: [id], onDelete: SetNull)
+  gender                      EmployeeGender?
+  mobile                      String?
+  email                       String?
+  address                     String?
+  joiningDate                 DateTime
+  departmentId                String?
+  department                  Department?                     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  designationId               String?
+  designation                 Designation?                    @relation(fields: [designationId], references: [id], onDelete: SetNull)
+  employmentType              EmploymentType
+  reportingManagerId          String?
+  reportingManager            Employee?                       @relation("EmployeeManager", fields: [reportingManagerId], references: [id], onDelete: SetNull)
+  directReports               Employee[]                      @relation("EmployeeManager")
+  workLocation                String?
+  shiftId                     String?
+  shift                       Shift?                          @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  weeklyOffDay                WeekDay?
+  shiftAssignment             String?
+  weeklyOff                   String?
+  emergencyContactName        String?
+  emergencyRelationship       String?
+  emergencyMobile             String?
+  emergencyAddress            String?
+  status                      EmployeeStatus                  @default(ONBOARDING)
+  archivedAt                  DateTime?
+  createdById                 String                          @db.Uuid
+  createdBy                   User                            @relation("EmployeeCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  onboarding                  EmployeeOnboarding?
+  faceEnrollments             EmployeeFaceEnrollment[]
+  faceCalibrationParticipants FaceCalibrationParticipant[]
+  attendance                  DailyAttendance[]
+  attendanceEvents            AttendanceEvent[]
+  attendanceAttempts          AttendanceVerificationAttempt[]
+  attendanceEvidence          AttendanceEvidence[]
+  attendanceExceptions        AttendanceException[]
+  attendanceCorrections       AttendanceCorrectionRequest[]
+  documents                   EmployeeDocument[]              @relation("EmployeeDocuments")
+  history                     EmployeeAssignmentHistory[]
+  lifecycleEvents             EmployeeLifecycleEvent[]
+  exit                        EmployeeExit?
+  settlement                  EmployeeSettlement?
+  createdAt                   DateTime                        @default(now())
+  updatedAt                   DateTime                        @updatedAt
 
   @@index([status, archivedAt])
   @@index([departmentId, status])
@@ -974,6 +1145,318 @@ model Employee {
   @@index([reportingManagerId])
   @@index([userId])
   @@index([lastName, firstName])
+}
+
+model EmployeeFaceEnrollment {
+  id                             String                @id @default(cuid())
+  employeeId                     String
+  employee                       Employee              @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  status                         FaceEnrollmentStatus  @default(IN_PROGRESS)
+  activeEmployeeEnrollmentId     String?               @unique
+  verificationStatus             FaceCheckStatus       @default(PENDING)
+  verificationProvider           String?
+  verificationScore              Float?
+  livenessStatus                 FaceCheckStatus       @default(PENDING)
+  livenessProvider               String?
+  livenessScore                  Float?
+  consentedAt                    DateTime
+  submittedAt                    DateTime?
+  retentionUntil                 DateTime?
+  reenrollmentRequestedAt        DateTime?
+  reviewedById                   String?               @db.Uuid
+  reviewedBy                     User?                 @relation("FaceEnrollmentReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt                     DateTime?
+  approvedProfilePhotoDocumentId String?
+  rejectionReason                String?
+  revokedById                    String?               @db.Uuid
+  revokedBy                      User?                 @relation("FaceEnrollmentRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  revokedAt                      DateTime?
+  revocationReason               String?
+  captures                       EmployeeFaceCapture[]
+  audit                          FaceEnrollmentAudit[]
+  createdAt                      DateTime              @default(now())
+  updatedAt                      DateTime              @updatedAt
+
+  @@index([employeeId, status, createdAt])
+  @@index([status, submittedAt])
+  @@index([retentionUntil])
+}
+
+model DailyAttendance {
+  id                              String                          @id @default(cuid())
+  employeeId                      String
+  employee                        Employee                        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attendanceDate                  DateTime                        @db.Date
+  shiftId                         String?
+  shift                           Shift?                          @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  shiftCodeSnapshot               String?
+  shiftNameSnapshot               String?
+  shiftStartTimeSnapshot          String?
+  shiftEndTimeSnapshot            String?
+  shiftGracePeriodMinutesSnapshot Int?
+  weeklyOffSnapshot               WeekDay?
+  checkInAt                       DateTime?
+  checkOutAt                      DateTime?
+  checkInVerificationStatus       AttendanceVerificationStatus    @default(NOT_PERFORMED)
+  checkOutVerificationStatus      AttendanceVerificationStatus    @default(NOT_PERFORMED)
+  lateMinutes                     Int                             @default(0)
+  status                          AttendanceStatus                @default(PRESENT)
+  events                          AttendanceEvent[]
+  attempts                        AttendanceVerificationAttempt[]
+  evidence                        AttendanceEvidence[]
+  exceptions                      AttendanceException[]
+  corrections                     AttendanceCorrectionRequest[]
+  createdAt                       DateTime                        @default(now())
+  updatedAt                       DateTime                        @updatedAt
+
+  @@unique([employeeId, attendanceDate])
+  @@index([attendanceDate, status])
+  @@index([employeeId, attendanceDate])
+  @@index([checkOutAt, attendanceDate])
+}
+
+model AttendanceEvent {
+  id             String                         @id @default(cuid())
+  employeeId     String
+  employee       Employee                       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attendanceId   String?
+  attendance     DailyAttendance?               @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+  eventType      AttendanceEventType
+  occurredAt     DateTime                       @default(now())
+  idempotencyKey String?
+  actorId        String?                        @db.Uuid
+  actor          User?                          @relation("AttendanceEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  details        Json?
+  attempt        AttendanceVerificationAttempt?
+  evidence       AttendanceEvidence[]
+  exceptions     AttendanceException[]
+  createdAt      DateTime                       @default(now())
+
+  @@unique([employeeId, idempotencyKey])
+  @@index([employeeId, occurredAt])
+  @@index([attendanceId, occurredAt])
+  @@index([eventType, occurredAt])
+}
+
+model AttendanceVerificationAttempt {
+  id           String                       @id @default(cuid())
+  employeeId   String
+  employee     Employee                     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attendanceId String?
+  attendance   DailyAttendance?             @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+  eventId      String                       @unique
+  event        AttendanceEvent              @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  status       AttendanceVerificationStatus
+  provider     String                       @default("opencv-yunet-sface")
+  score        Float?
+  threshold    Float?
+  reasonCode   String?
+  durationMs   Int?
+  createdAt    DateTime                     @default(now())
+
+  @@index([employeeId, createdAt])
+  @@index([status, createdAt])
+}
+
+model AttendanceEvidence {
+  id             String                 @id @default(cuid())
+  employeeId     String
+  employee       Employee               @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attendanceId   String?
+  attendance     DailyAttendance?       @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+  eventId        String
+  event          AttendanceEvent        @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  type           AttendanceEvidenceType
+  providerFileId String                 @unique
+  mimeType       String                 @default("application/octet-stream")
+  bytes          Int
+  createdAt      DateTime               @default(now())
+
+  @@index([employeeId, createdAt])
+  @@index([attendanceId, type])
+}
+
+model AttendanceException {
+  id           String                  @id @default(cuid())
+  employeeId   String
+  employee     Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attendanceId String?
+  attendance   DailyAttendance?        @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+  eventId      String?
+  event        AttendanceEvent?        @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  type         AttendanceExceptionType
+  message      String
+  resolvedAt   DateTime?
+  createdAt    DateTime                @default(now())
+
+  @@unique([attendanceId, type])
+  @@index([employeeId, createdAt])
+  @@index([type, resolvedAt, createdAt])
+}
+
+model AttendanceCorrectionRequest {
+  id                  String                     @id @default(cuid())
+  employeeId          String
+  employee            Employee                   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attendanceId        String?
+  attendance          DailyAttendance?           @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+  attendanceDate      DateTime                   @db.Date
+  requestedCheckInAt  DateTime?
+  requestedCheckOutAt DateTime?
+  previousCheckInAt   DateTime?
+  previousCheckOutAt  DateTime?
+  approvedCheckInAt   DateTime?
+  approvedCheckOutAt  DateTime?
+  reason              String
+  status              AttendanceCorrectionStatus @default(PENDING)
+  reviewerId          String?                    @db.Uuid
+  reviewer            User?                      @relation("AttendanceCorrectionReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  reviewedAt          DateTime?
+  reviewRemarks       String?
+  createdAt           DateTime                   @default(now())
+  updatedAt           DateTime                   @updatedAt
+
+  @@index([employeeId, attendanceDate])
+  @@index([status, createdAt])
+}
+
+model EmployeeFaceCapture {
+  id             String                 @id @default(cuid())
+  enrollmentId   String
+  enrollment     EmployeeFaceEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  step           FaceCaptureStep
+  providerFileId String                 @unique
+  mimeType       String
+  bytes          Int
+  createdAt      DateTime               @default(now())
+
+  @@unique([enrollmentId, step])
+  @@index([enrollmentId])
+}
+
+model FaceEnrollmentAudit {
+  id           String                    @id @default(cuid())
+  enrollmentId String
+  enrollment   EmployeeFaceEnrollment    @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  actorId      String?                   @db.Uuid
+  actor        User?                     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action       FaceEnrollmentAuditAction
+  reason       String?
+  details      Json?
+  createdAt    DateTime                  @default(now())
+
+  @@index([enrollmentId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model FaceCalibrationSession {
+  id                        String                       @id @default(cuid())
+  title                     String
+  status                    FaceCalibrationSessionStatus @default(COLLECTING)
+  methodologyVersion        String                       @default("yunet-sface-calibration-v1")
+  datasetVersion            Int                          @default(1)
+  qualityStatus             String?
+  report                    Json?
+  recommendedThreshold      Float?
+  approvedThreshold         Float?
+  previousThreshold         Float?
+  approvedById              String?                      @db.Uuid
+  approvedBy                User?                        @relation("FaceCalibrationApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedAt                DateTime?
+  configurationVerifiedById String?                      @db.Uuid
+  configurationVerifiedBy   User?                        @relation("FaceCalibrationConfigVerifier", fields: [configurationVerifiedById], references: [id], onDelete: Restrict)
+  configurationVerifiedAt   DateTime?
+  createdById               String                       @db.Uuid
+  createdBy                 User                         @relation("FaceCalibrationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  participants              FaceCalibrationParticipant[]
+  samples                   FaceCalibrationSample[]
+  comparisons               FaceCalibrationComparison[]
+  audits                    FaceCalibrationAudit[]
+  analyzedAt                DateTime?
+  datasetClosedAt           DateTime?
+  createdAt                 DateTime                     @default(now())
+  updatedAt                 DateTime                     @updatedAt
+
+  @@index([status, createdAt])
+  @@index([createdById, createdAt])
+}
+
+model FaceCalibrationParticipant {
+  id                    String                  @id @default(cuid())
+  sessionId             String
+  session               FaceCalibrationSession  @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  employeeId            String
+  employee              Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  participantNumber     Int
+  consentedAt           DateTime?
+  consentPurposeVersion String?
+  withdrawnAt           DateTime?
+  createdAt             DateTime                @default(now())
+  samples               FaceCalibrationSample[]
+  audits                FaceCalibrationAudit[]
+
+  @@unique([sessionId, employeeId])
+  @@unique([sessionId, participantNumber])
+  @@index([employeeId, withdrawnAt])
+}
+
+model FaceCalibrationSample {
+  id               String                      @id @default(cuid())
+  sessionId        String
+  session          FaceCalibrationSession      @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  participantId    String
+  participant      FaceCalibrationParticipant  @relation(fields: [participantId], references: [id], onDelete: Restrict)
+  kind             FaceCalibrationSampleKind
+  status           FaceCalibrationSampleStatus @default(VALID)
+  providerFileId   String?                     @unique
+  sourceDocumentId String?
+  sourceDocument   EmployeeDocument?           @relation(fields: [sourceDocumentId], references: [id], onDelete: Restrict)
+  fingerprint      String
+  deviceCategory   String?
+  lightingCategory String?
+  capturedAt       DateTime                    @default(now())
+  failureCode      String?
+  comparisonsA     FaceCalibrationComparison[] @relation("CalibrationSampleA")
+  comparisonsB     FaceCalibrationComparison[] @relation("CalibrationSampleB")
+
+  @@unique([sessionId, fingerprint])
+  @@index([sessionId, status, kind])
+  @@index([participantId, status])
+}
+
+model FaceCalibrationComparison {
+  id           String                          @id @default(cuid())
+  sessionId    String
+  session      FaceCalibrationSession          @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  sampleAId    String
+  sampleA      FaceCalibrationSample           @relation("CalibrationSampleA", fields: [sampleAId], references: [id], onDelete: Restrict)
+  sampleBId    String
+  sampleB      FaceCalibrationSample           @relation("CalibrationSampleB", fields: [sampleBId], references: [id], onDelete: Restrict)
+  sameIdentity Boolean
+  status       FaceCalibrationComparisonStatus
+  score        Float?
+  failureCode  String?
+  createdAt    DateTime                        @default(now())
+
+  @@unique([sessionId, sampleAId, sampleBId])
+  @@index([sessionId, sameIdentity, status])
+}
+
+model FaceCalibrationAudit {
+  id            String                      @id @default(cuid())
+  sessionId     String
+  session       FaceCalibrationSession      @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  participantId String?
+  participant   FaceCalibrationParticipant? @relation(fields: [participantId], references: [id], onDelete: Restrict)
+  actorId       String?                     @db.Uuid
+  actor         User?                       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action        FaceCalibrationAuditAction
+  details       Json?
+  createdAt     DateTime                    @default(now())
+
+  @@index([sessionId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([participantId, createdAt])
 }
 
 model EmployeeOnboarding {
@@ -988,48 +1471,59 @@ model EmployeeOnboarding {
 }
 
 model EmployeeDocument {
-  id             String               @id @default(cuid())
-  employeeId     String
-  employee       Employee             @relation("EmployeeDocuments", fields: [employeeId], references: [id], onDelete: Restrict)
-  profileFor     Employee?            @relation("EmployeeProfilePhoto")
-  type           EmployeeDocumentType @default(OTHER)
-  fileName       String
-  mimeType       String
-  bytes          Int
-  providerFileId String               @unique
-  uploadedById   String               @db.Uuid
-  uploadedBy     User                 @relation("EmployeeDocumentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
-  createdAt      DateTime             @default(now())
+  id                     String                  @id @default(cuid())
+  employeeId             String
+  employee               Employee                @relation("EmployeeDocuments", fields: [employeeId], references: [id], onDelete: Restrict)
+  profileFor             Employee?               @relation("EmployeeProfilePhoto")
+  faceCalibrationSamples FaceCalibrationSample[]
+  type                   EmployeeDocumentType    @default(OTHER)
+  fileName               String
+  mimeType               String
+  bytes                  Int
+  providerFileId         String                  @unique
+  uploadedById           String                  @db.Uuid
+  uploadedBy             User                    @relation("EmployeeDocumentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  createdAt              DateTime                @default(now())
 
   @@index([employeeId, type])
 }
 
 model EmployeeAssignmentHistory {
-  id                    String             @id @default(cuid())
-  employeeId            String
-  employee              Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  changeType            EmployeeChangeType
-  previousDepartmentId  String?
-  previousDepartment    String?
-  newDepartmentId       String?
-  newDepartment         String?
-  previousDesignationId String?
-  previousDesignation   String?
-  newDesignationId      String?
-  newDesignation        String?
-  previousManagerId     String?
-  previousManager       String?
-  newManagerId          String?
-  newManager            String?
-  previousWorkLocation  String?
-  newWorkLocation       String?
-  previousShift         String?
-  newShift              String?
-  effectiveDate         DateTime
-  reason                String?
-  changedById           String             @db.Uuid
-  changedBy             User               @relation("EmployeeChangeActor", fields: [changedById], references: [id], onDelete: Restrict)
-  createdAt             DateTime           @default(now())
+  id                        String             @id @default(cuid())
+  employeeId                String
+  employee                  Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  changeType                EmployeeChangeType
+  previousDepartmentId      String?
+  previousDepartment        String?
+  newDepartmentId           String?
+  newDepartment             String?
+  previousDesignationId     String?
+  previousDesignation       String?
+  newDesignationId          String?
+  newDesignation            String?
+  previousManagerId         String?
+  previousManager           String?
+  newManagerId              String?
+  newManager                String?
+  previousWorkLocation      String?
+  newWorkLocation           String?
+  previousShift             String?
+  newShift                  String?
+  previousShiftId           String?
+  newShiftId                String?
+  previousShiftStartTime    String?
+  previousShiftEndTime      String?
+  previousShiftGraceMinutes Int?
+  newShiftStartTime         String?
+  newShiftEndTime           String?
+  newShiftGraceMinutes      Int?
+  previousWeeklyOffDay      WeekDay?
+  newWeeklyOffDay           WeekDay?
+  effectiveDate             DateTime
+  reason                    String?
+  changedById               String             @db.Uuid
+  changedBy                 User               @relation("EmployeeChangeActor", fields: [changedById], references: [id], onDelete: Restrict)
+  createdAt                 DateTime           @default(now())
 
   @@index([employeeId, effectiveDate])
 }
@@ -1829,4 +2323,14 @@ model StockLedger {
   @@index([movementType, createdAt])
   @@index([createdById])
   @@index([transferGroupId])
+}
+
+model PasswordManagerEntry {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  password  String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([name])
 }

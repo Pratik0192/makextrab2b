@@ -181,7 +181,7 @@ export default function StorefrontProductSections() {
         <SectionHeading
           eyebrow="A first look"
           title="Pieces worth discovering."
-          copy="A glimpse into the Nextra catalogue. Product availability and order details are shared by our wholesale team."
+          copy="A glimpse into the Makextra catalogue. Product availability and order details are shared by our wholesale team."
         />
         <nav
           aria-label="Browse catalogue"

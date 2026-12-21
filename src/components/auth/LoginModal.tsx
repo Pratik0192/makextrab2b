@@ -65,9 +65,9 @@ export default function LoginModal({ className }: { className?: string }) {
     </DialogTrigger>
     <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[430px] overflow-y-auto rounded-lg border-[#eadfd7] bg-[#fbf9f5] p-6 shadow-2xl sm:p-9">
       <DialogHeader className="text-left">
-        <p className="mb-2 text-[9px] font-semibold uppercase tracking-[.27em] text-[#9a7547]">Nextra Wholesale</p>
+        <p className="mb-2 text-[9px] font-semibold uppercase tracking-[.27em] text-[#9a7547]">Makextra Wholesale</p>
         <DialogTitle className="font-serif text-3xl font-normal text-[#3f2929]">Admin sign in</DialogTitle>
-        <DialogDescription className="pt-1 text-xs leading-5 text-[#827572]">Sign in to the Nextra Wholesale business workspace.</DialogDescription>
+        <DialogDescription className="pt-1 text-xs leading-5 text-[#827572]">Sign in to the Makextra Wholesale business workspace.</DialogDescription>
       </DialogHeader>
       <form onSubmit={submit} className="mt-3 space-y-4">
         <div className="space-y-1.5">

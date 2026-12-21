@@ -177,19 +177,19 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
             Catalogue
           </p>
           <h2 className="mt-1 font-serif text-3xl text-[#b21b57]">{singular}</h2>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-slate-600">
             Manage storefront grouping and visibility.
           </p>
         </div>
         <button
           onClick={() => start()}
-          className="inline-flex items-center gap-2 rounded-full bg-[#9D174D] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#51252b]"
+          className="inline-flex items-center gap-2 rounded-full bg-[#9D174D] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#831843]"
         >
           <Plus size={16} /> Add {singular}
         </button>
       </div>
       <div className="">
-        <label className="flex max-w-sm items-center gap-2 rounded-full bg-[#2c2e35] border border-[#3e3f47] px-3 hover:border hover:border-[#398a88]">
+        <label className="flex max-w-sm items-center gap-2 rounded-full bg-[#fff] border border-[#F0DCE5] px-3 hover:border hover:border-[#D9A3BA]">
           <Search size={16} className="text-[#919297]" />
           <input
             value={search}
@@ -198,15 +198,15 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
               setSearch(event.target.value);
             }}
             placeholder={`Search ${kind}`}
-            className="h-10 w-full text-sm text-white outline-none bg-[#2c2e35]"
+            className="h-10 w-full text-sm text-[#9D174D] outline-none bg-[#fff]"
           />
         </label>
       </div>
-      <div className="rounded-xl border border-[#3e3f47] bg-[#2c2e35] shadow-sm">
+      <div className="rounded-xl border border-[#D9A3BA] bg-[#fff] shadow-sm">
         <div className="overflow-x-auto pt-3">
           <table className="w-full text-center text-sm p-2">
-            <thead className="bg-[#2c2e35] border-b border-[#3e3f47] text-xs uppercase text-slate-400">
-              <tr className="text-gray-200">
+            <thead className="bg-[#fff] border-b border-[#D9A3BA] text-xs uppercase text-slate-400">
+              <tr className="text-gray-600">
                 <th className="px-5 py-3 w-[20%]">Name</th>
                 <th className="px-5 py-3 w-[20%]">Products</th>
                 <th className="px-5 py-3 w-[20%]">Order</th>
@@ -214,7 +214,7 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                 <th className="px-5 py-3 w-[20%]">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#3e3f47]">
+            <tbody className="divide-y divide-[#D9A3BA]">
               {loading ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center text-slate-500">
@@ -229,7 +229,7 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                 </tr>
               ) : (
                 rows.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-[#2c2e35]/70 text-slate-300">
+                  <tr key={entry.id} className="hover:bg-[#f2f1f4]/70 text-slate-500">
                     <td className="px-5 py-3">
                       <div className="flex flex-col justify-center items-center gap-3">
                         {entry.imageUrl ? (
@@ -244,17 +244,17 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                           </span>
                         )}
                         <div>
-                          <p className="font-medium text-slate-300">
+                          <p className="font-medium text-slate-600">
                             {entry.name}
                           </p>
-                          <p className="max-w-md truncate text-xs text-slate-400">
+                          <p className="max-w-md truncate text-xs text-slate-500">
                             {entry.description || "No description"}
                           </p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-5 py-3">{entry.productCount ?? 0}</td>
-                    <td className="px-5 py-3">{entry.displayOrder}</td>
+                    <td className="px-5 py-3 text-slate-500">{entry.productCount ?? 0}</td>
+                    <td className="px-5 py-3 text-slate-500">{entry.displayOrder}</td>
                     <td className="px-5 py-3">
                       <span
                         className={`rounded-full px-2.5 py-1 text-xs ${entry.isActive ? "text-emerald-50 bg-emerald-700" : "text-slate-100 bg-slate-500"}`}
@@ -286,7 +286,7 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
             </tbody>
           </table>
         </div>
-        <div className="flex items-center justify-between border-t border-[#3e3f47] px-5 py-3 text-xs text-slate-500">
+        <div className="flex items-center justify-between border-t border-[#D9A3BA] px-5 py-3 text-xs text-slate-500">
           <span>
             Page {page} of {totalPages}
           </span>
@@ -318,27 +318,27 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
         >
           <form
             onSubmit={(event) => void save(event)}
-            className="w-full max-w-lg space-y-4 rounded-xl bg-[#2c2e35] border border-[#3e3f47] p-6 shadow-xl"
+            className="w-full max-w-lg space-y-4 rounded-xl bg-[#fff] border border-[#D9A3BA] p-6 shadow-xl"
           >
             <div>
-              <h3 className="text-lg font-semibold text-slate-200">
+              <h3 className="text-lg font-semibold text-[#9D174D]">
                 {editing ? "Edit" : "Add"} {singular}
               </h3>
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-slate-500">
                 Set its storefront details.
               </p>
             </div>
-            <label className="block text-sm font-medium text-slate-300">
+            <label className="block text-sm font-medium text-slate-500">
               Name
               <input
                 required
                 maxLength={120}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="mt-1.5 h-10 w-full rounded-full border px-3 font-normal bg-[#2c2e35] border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0"
+                className="mt-1.5 h-10 w-full text-[#9D174D] rounded-full border px-3 font-normal bg-[#fff] border-[#F0DCE5] focus:border-[#D9A3BA] focus:outline-none focus:ring-0"
               />
             </label>
-            <label className="block text-sm font-medium text-slate-300">
+            <label className="block text-sm font-medium text-slate-500">
               Description
               <textarea
                 rows={3}
@@ -346,11 +346,11 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                 onChange={(e) =>
                   setForm({ ...form, description: e.target.value })
                 }
-                className="mt-1.5 w-full rounded-2xl border p-3 font-normal bg-[#2c2e35] border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0"
+                className="mt-1.5 w-full text-[#9D174D] rounded-2xl border p-3 font-normal bg-[#fff] border-[#F0DCE5] focus:border-[#D9A3BA] focus:outline-none focus:ring-0"
               />
             </label>
             <div className="space-y-2">
-              <label className="block text-sm font-medium text-slate-300">
+              <label className="block text-sm font-medium text-slate-500">
                 Image upload
                 <input
                   type="file"
@@ -371,7 +371,7 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                     setImageFile(file);
                     setRemoveImage(false);
                   }}
-                  className="mt-1.5 block w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-[#2c2e35] border-[#3e3f47] border rounded-full file:px-3 file:py-2 text-gray-400"
+                  className="mt-1.5 block w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-[#fff] border-[#F0DCE5] border rounded-full file:px-3 file:py-2 text-gray-700"
                 />
               </label>
               {((imageFile && imagePreview) ||
@@ -399,7 +399,7 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <label className="block text-sm font-medium text-slate-300">
+              <label className="block text-sm font-medium text-slate-500">
                 Display order
                 <input
                   type="number"
@@ -408,7 +408,7 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                   onChange={(e) =>
                     setForm({ ...form, displayOrder: Number(e.target.value) })
                   }
-                  className="mt-1.5 h-10 w-full rounded-full border px-3 font-normal bg-[#2c2e35] border-[#3e3f47] focus:border-[#398a88] focus:outline-none focus:ring-0"
+                  className="mt-1.5 h-10 w-full text-[#9D174D] rounded-full border px-3 font-normal bg-[#fff] border-[#F0DCE5] focus:border-[#D9A3BA] focus:outline-none focus:ring-0"
                 />
               </label>
               <label className="flex items-center gap-2 pt-7 text-sm">
@@ -427,7 +427,7 @@ export default function CatalogueTaxonomyManager({ kind }: Props) {
                 type="button"
                 disabled={busy}
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg border border-gray-600 px-4 py-2 text-sm text-gray-300"
+                className="rounded-lg border border-gray-600 px-4 py-2 text-sm text-gray-600"
               >
                 Cancel
               </button>

@@ -84,7 +84,7 @@ export default function PublicProductBrowser() {
           href="/"
           className="text-xs uppercase tracking-[.2em] text-[#8b555b]"
         >
-          Nextra Wholesale
+          Makextra Wholesale
         </Link>
         <div className="mt-8 flex flex-wrap items-end justify-between gap-4">
           <div>
