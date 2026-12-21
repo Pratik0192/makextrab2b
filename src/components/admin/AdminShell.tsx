@@ -27,6 +27,7 @@ import {
   Users,
   Wallet,
   X,
+  KeyRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -119,6 +120,11 @@ const navigation: NavigationGroup[] = [
   {
     label: "Company Settings",
     items: [
+      {
+        label: "Password Manager",
+        href: "/admin/settings/password",
+        icon: KeyRound,
+      },
       {
         label: "Company Profile",
         href: "/admin/settings/company",
