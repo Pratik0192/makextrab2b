@@ -9,4 +9,26 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Makextra", statusBarStyle: "default" },
 };
 export const viewport: Viewport = { themeColor: "#572b30" };
-export default async function EmployeeHrmsPage() { const user = await getCurrentUser(); if (!user || user.role === "CUSTOMER") redirect("/"); if (user.role !== "SUPER_ADMIN" && !["SALES_MANAGER", "SALES_EXECUTIVE", "ACCOUNTS", "INVENTORY", "PURCHASE", "HR_MANAGER", "POS_CASHIER", "EMPLOYEE"].includes(user.role)) redirect("/"); return <EmployeeWorkspaceShell user={user}><SelfService /></EmployeeWorkspaceShell>; }
+export default async function EmployeeHrmsPage() {
+  const user = await getCurrentUser();
+  if (!user || user.role === "CUSTOMER") redirect("/");
+  if (
+    user.role !== "SUPER_ADMIN" &&
+    ![
+      "SALES_MANAGER",
+      "SALES_EXECUTIVE",
+      "ACCOUNTS",
+      "INVENTORY",
+      "PURCHASE",
+      "HR_MANAGER",
+      "POS_CASHIER",
+      "EMPLOYEE",
+    ].includes(user.role)
+  )
+    redirect("/");
+  return (
+    <EmployeeWorkspaceShell user={user}>
+      <SelfService />
+    </EmployeeWorkspaceShell>
+  );
+}
