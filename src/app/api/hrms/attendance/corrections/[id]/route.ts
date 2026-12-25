@@ -41,6 +41,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       if (changed.count !== 1) throw new ReviewError("This correction has already been reviewed.", 409);
       const updated = await tx.attendanceCorrectionRequest.findUniqueOrThrow({ where: { id } });
       if (approved && approvedCheckOutAt) await tx.attendanceException.updateMany({ where: { attendanceId, type: "MISSING_CHECK_OUT", resolvedAt: null }, data: { resolvedAt: reviewedAt } });
+      if (approved) {
+        const summaryMonth = new Date(Date.UTC(current.attendanceDate.getUTCFullYear(), current.attendanceDate.getUTCMonth(), 1));
+        const summary = await tx.monthlyAttendanceSummary.findUnique({ where: { employeeId_month: { employeeId: current.employeeId, month: summaryMonth } } });
+        if (summary?.status === "LOCKED") throw new ReviewError("This attendance month is locked. Reopen its summary before approving a correction.", 409);
+        if (summary) {
+          const issues = Array.isArray(summary.blockingIssues) ? summary.blockingIssues : [];
+          const changedSummary = await tx.monthlyAttendanceSummary.updateMany({ where: { id: summary.id, version: summary.version, status: { not: "LOCKED" } }, data: { status: "DRAFT", calculationStatus: "BLOCKED", blockingIssues: [...issues, "Approved attendance correction requires recalculation."], reviewedById: null, reviewedAt: null, approvedById: null, approvedAt: null, version: { increment: 1 } } });
+          if (changedSummary.count !== 1) throw new ReviewError("The attendance summary changed. Refresh before approving this correction.", 409);
+          await tx.monthlyAttendanceSummaryAudit.create({ data: { summaryId: summary.id, actorId: auth.id, action: "CORRECTION_INVALIDATED_SUMMARY", fromStatus: summary.status, toStatus: "DRAFT", version: summary.version + 1, reason: `Attendance correction ${id} approved.`, snapshot: { previousResult: summary.result, previousConfiguration: summary.configurationSnapshot, previousBlockingIssues: summary.blockingIssues } } });
+        }
+      }
       await tx.attendanceEvent.create({ data: { employeeId: current.employeeId, attendanceId, actorId: auth.id, eventType: approved ? AttendanceEventType.ATTENDANCE_CORRECTION_APPROVED : AttendanceEventType.ATTENDANCE_CORRECTION_REJECTED, details: { correctionRequestId: id, remarks: String(body.remarks || "").trim() } } });
       return updated;
     });

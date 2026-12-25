@@ -5,6 +5,7 @@ import api from "@/lib/axios";
 import { toast } from "sonner";
 import FaceEnrollmentWizard from "@/app/employee/hrms/FaceEnrollmentWizard";
 import AttendanceCapture from "@/app/employee/hrms/AttendanceCapture";
+import EmployeeAttendanceSummary from "@/components/hrms/EmployeeAttendanceSummary";
 
 type SelfProfile = {
   employeeCode: string;
@@ -127,6 +128,7 @@ export default function SelfService() {
         </div>
       </section>
       <AttendanceCapture />
+      <EmployeeAttendanceSummary />
       <FaceEnrollmentWizard profilePhotoUrl={item!.profilePhotoUrl} />
       <section className="rounded-xl border bg-white p-5">
         <h2 className="font-semibold">My documents</h2>

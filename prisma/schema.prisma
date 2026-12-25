@@ -199,6 +199,19 @@ enum AttendanceCorrectionStatus {
   REJECTED
 }
 
+enum AttendanceSummaryStatus {
+  DRAFT
+  CALCULATED
+  REVIEWED
+  APPROVED
+  LOCKED
+}
+
+enum AttendanceCalculationStatus {
+  READY
+  BLOCKED
+}
+
 enum EmployeeExitType {
   RESIGNATION
   TERMINATION
@@ -965,81 +978,85 @@ model BillingAuditEvent {
 }
 
 model User {
-  id                              String                        @id @default(uuid()) @db.Uuid
+  id                              String                          @id @default(uuid()) @db.Uuid
   firstName                       String
   lastName                        String
-  email                           String                        @unique
+  email                           String                          @unique
   phone                           String?
   passwordHash                    String
-  activationTokenHash             String?                       @unique
+  activationTokenHash             String?                         @unique
   activationExpiresAt             DateTime?
   role                            UserRole
-  isActive                        Boolean                       @default(true)
+  isActive                        Boolean                         @default(true)
   emailVerifiedAt                 DateTime?
   lastLoginAt                     DateTime?
   stockLedgerCreated              StockLedger[]
-  assignedLeads                   Lead[]                        @relation("LeadAssignee")
-  leadAssignments                 LeadAssignment[]              @relation("AssignmentAssignee")
-  assignmentsMade                 LeadAssignment[]              @relation("AssignmentActor")
-  previousAssignments             LeadAssignment[]              @relation("AssignmentPrevious")
+  assignedLeads                   Lead[]                          @relation("LeadAssignee")
+  leadAssignments                 LeadAssignment[]                @relation("AssignmentAssignee")
+  assignmentsMade                 LeadAssignment[]                @relation("AssignmentActor")
+  previousAssignments             LeadAssignment[]                @relation("AssignmentPrevious")
   leadActivities                  LeadActivity[]
-  convertedCustomers              Customer[]                    @relation("CustomerConverter")
-  assignedCustomers               Customer[]                    @relation("CustomerAssignee")
-  createdQuotations               Quotation[]                   @relation("QuotationCreator")
-  sentQuotations                  Quotation[]                   @relation("QuotationSender")
-  assignedQuotations              Quotation[]                   @relation("QuotationAssignee")
-  quotationEvents                 QuotationEvent[]              @relation("QuotationEventActor")
-  createdSalesOrders              SalesOrder[]                  @relation("SalesOrderCreator")
-  assignedSalesOrders             SalesOrder[]                  @relation("SalesOrderAssignee")
-  salesOrderEvents                SalesOrderEvent[]             @relation("SalesOrderEventActor")
-  createdReservations             SalesOrderReservation[]       @relation("ReservationCreator")
-  releasedReservations            SalesOrderReservation[]       @relation("ReservationReleaser")
-  createdPickingLists             PickingList[]                 @relation("PickingListCreator")
-  pickedItems                     PickingListItem[]             @relation("PickingItemActor")
-  packingRecords                  PackingRecord[]               @relation("PackingRecordActor")
-  createdDispatches               Dispatch[]                    @relation("DispatchCreator")
-  confirmedDispatches             Dispatch[]                    @relation("DispatchConfirmer")
-  deliveryEvents                  DeliveryStatusEvent[]         @relation("DeliveryStatusActor")
-  companySettingsUpdates          CompanySettings[]             @relation("CompanySettingsUpdater")
-  billingAuditEvents              BillingAuditEvent[]           @relation("BillingAuditActor")
-  customerAuditEvents             CustomerAuditEvent[]          @relation("CustomerAuditActor")
-  productPriceChanges             ProductPriceHistory[]         @relation("ProductPriceUpdater")
+  convertedCustomers              Customer[]                      @relation("CustomerConverter")
+  assignedCustomers               Customer[]                      @relation("CustomerAssignee")
+  createdQuotations               Quotation[]                     @relation("QuotationCreator")
+  sentQuotations                  Quotation[]                     @relation("QuotationSender")
+  assignedQuotations              Quotation[]                     @relation("QuotationAssignee")
+  quotationEvents                 QuotationEvent[]                @relation("QuotationEventActor")
+  createdSalesOrders              SalesOrder[]                    @relation("SalesOrderCreator")
+  assignedSalesOrders             SalesOrder[]                    @relation("SalesOrderAssignee")
+  salesOrderEvents                SalesOrderEvent[]               @relation("SalesOrderEventActor")
+  createdReservations             SalesOrderReservation[]         @relation("ReservationCreator")
+  releasedReservations            SalesOrderReservation[]         @relation("ReservationReleaser")
+  createdPickingLists             PickingList[]                   @relation("PickingListCreator")
+  pickedItems                     PickingListItem[]               @relation("PickingItemActor")
+  packingRecords                  PackingRecord[]                 @relation("PackingRecordActor")
+  createdDispatches               Dispatch[]                      @relation("DispatchCreator")
+  confirmedDispatches             Dispatch[]                      @relation("DispatchConfirmer")
+  deliveryEvents                  DeliveryStatusEvent[]           @relation("DeliveryStatusActor")
+  companySettingsUpdates          CompanySettings[]               @relation("CompanySettingsUpdater")
+  billingAuditEvents              BillingAuditEvent[]             @relation("BillingAuditActor")
+  customerAuditEvents             CustomerAuditEvent[]            @relation("CustomerAuditActor")
+  productPriceChanges             ProductPriceHistory[]           @relation("ProductPriceUpdater")
   leadDocuments                   LeadDocument[]
-  createdInvoices                 Invoice[]                     @relation("InvoiceCreator")
-  issuedInvoices                  Invoice[]                     @relation("InvoiceIssuer")
-  cancelledInvoices               Invoice[]                     @relation("InvoiceCanceller")
+  createdInvoices                 Invoice[]                       @relation("InvoiceCreator")
+  issuedInvoices                  Invoice[]                       @relation("InvoiceIssuer")
+  cancelledInvoices               Invoice[]                       @relation("InvoiceCanceller")
   invoiceDocuments                InvoiceDocument[]
   invoiceEvents                   InvoiceEvent[]
-  recordedInvoicePayments         InvoicePayment[]              @relation("InvoicePaymentRecorder")
-  reversedInvoicePayments         InvoicePayment[]              @relation("InvoicePaymentReverser")
+  recordedInvoicePayments         InvoicePayment[]                @relation("InvoicePaymentRecorder")
+  reversedInvoicePayments         InvoicePayment[]                @relation("InvoicePaymentReverser")
   invoicePaymentEvents            InvoicePaymentEvent[]
-  createdCreditNotes              CreditNote[]                  @relation("CreditNoteCreator")
-  issuedCreditNotes               CreditNote[]                  @relation("CreditNoteIssuer")
+  createdCreditNotes              CreditNote[]                    @relation("CreditNoteCreator")
+  issuedCreditNotes               CreditNote[]                    @relation("CreditNoteIssuer")
   creditNoteEvents                CreditNoteEvent[]
-  verificationUpdates             LeadVerificationCheck[]       @relation("VerificationUpdater")
-  leadFollowUps                   LeadFollowUp[]                @relation("FollowUpAssignee")
-  followUpsCreated                LeadFollowUp[]                @relation("FollowUpCreator")
-  hrmsEmployees                   Employee[]                    @relation("EmployeeUser")
-  hrmsEmployeesCreated            Employee[]                    @relation("EmployeeCreator")
-  hrmsDocumentsUploaded           EmployeeDocument[]            @relation("EmployeeDocumentUploader")
-  hrmsChangesMade                 EmployeeAssignmentHistory[]   @relation("EmployeeChangeActor")
-  hrmsEventsRecorded              EmployeeLifecycleEvent[]      @relation("EmployeeEventActor")
-  hrmsExitsRecorded               EmployeeExit[]                @relation("EmployeeExitRecorder")
-  hrmsClearancesUpdated           EmployeeExitClearance[]       @relation("EmployeeClearanceUpdater")
-  hrmsSettlementsRecorded         EmployeeSettlement[]          @relation("EmployeeSettlementRecorder")
-  hrmsSettlementAudits            EmployeeSettlementAudit[]     @relation("EmployeeSettlementAuditActor")
-  hrmsSettlementsApproved         EmployeeSettlement[]          @relation("EmployeeSettlementApprover")
-  faceEnrollmentsReviewed         EmployeeFaceEnrollment[]      @relation("FaceEnrollmentReviewer")
-  faceEnrollmentsRevoked          EmployeeFaceEnrollment[]      @relation("FaceEnrollmentRevoker")
+  verificationUpdates             LeadVerificationCheck[]         @relation("VerificationUpdater")
+  leadFollowUps                   LeadFollowUp[]                  @relation("FollowUpAssignee")
+  followUpsCreated                LeadFollowUp[]                  @relation("FollowUpCreator")
+  hrmsEmployees                   Employee[]                      @relation("EmployeeUser")
+  hrmsEmployeesCreated            Employee[]                      @relation("EmployeeCreator")
+  hrmsDocumentsUploaded           EmployeeDocument[]              @relation("EmployeeDocumentUploader")
+  hrmsChangesMade                 EmployeeAssignmentHistory[]     @relation("EmployeeChangeActor")
+  hrmsEventsRecorded              EmployeeLifecycleEvent[]        @relation("EmployeeEventActor")
+  hrmsExitsRecorded               EmployeeExit[]                  @relation("EmployeeExitRecorder")
+  hrmsClearancesUpdated           EmployeeExitClearance[]         @relation("EmployeeClearanceUpdater")
+  hrmsSettlementsRecorded         EmployeeSettlement[]            @relation("EmployeeSettlementRecorder")
+  hrmsSettlementAudits            EmployeeSettlementAudit[]       @relation("EmployeeSettlementAuditActor")
+  hrmsSettlementsApproved         EmployeeSettlement[]            @relation("EmployeeSettlementApprover")
+  faceEnrollmentsReviewed         EmployeeFaceEnrollment[]        @relation("FaceEnrollmentReviewer")
+  faceEnrollmentsRevoked          EmployeeFaceEnrollment[]        @relation("FaceEnrollmentRevoker")
   faceEnrollmentAudits            FaceEnrollmentAudit[]
-  faceCalibrationSessionsCreated  FaceCalibrationSession[]      @relation("FaceCalibrationCreator")
-  faceCalibrationSessionsApproved FaceCalibrationSession[]      @relation("FaceCalibrationApprover")
-  faceCalibrationSessionsVerified FaceCalibrationSession[]      @relation("FaceCalibrationConfigVerifier")
+  faceCalibrationSessionsCreated  FaceCalibrationSession[]        @relation("FaceCalibrationCreator")
+  faceCalibrationSessionsApproved FaceCalibrationSession[]        @relation("FaceCalibrationApprover")
+  faceCalibrationSessionsVerified FaceCalibrationSession[]        @relation("FaceCalibrationConfigVerifier")
   faceCalibrationAudits           FaceCalibrationAudit[]
-  attendanceEvents                AttendanceEvent[]             @relation("AttendanceEventActor")
-  attendanceCorrectionsReviewed   AttendanceCorrectionRequest[] @relation("AttendanceCorrectionReviewer")
-  createdAt                       DateTime                      @default(now())
-  updatedAt                       DateTime                      @updatedAt
+  attendanceEvents                AttendanceEvent[]               @relation("AttendanceEventActor")
+  attendanceCorrectionsReviewed   AttendanceCorrectionRequest[]   @relation("AttendanceCorrectionReviewer")
+  attendanceSummariesReviewed     MonthlyAttendanceSummary[]      @relation("AttendanceSummaryReviewer")
+  attendanceSummariesApproved     MonthlyAttendanceSummary[]      @relation("AttendanceSummaryApprover")
+  attendanceSummariesLocked       MonthlyAttendanceSummary[]      @relation("AttendanceSummaryLocker")
+  attendanceSummaryAudits         MonthlyAttendanceSummaryAudit[] @relation("AttendanceSummaryAuditActor")
+  createdAt                       DateTime                        @default(now())
+  updatedAt                       DateTime                        @updatedAt
 
   @@index([role])
   @@index([isActive])
@@ -1131,6 +1148,7 @@ model Employee {
   attendanceEvidence          AttendanceEvidence[]
   attendanceExceptions        AttendanceException[]
   attendanceCorrections       AttendanceCorrectionRequest[]
+  attendanceSummaries         MonthlyAttendanceSummary[]
   documents                   EmployeeDocument[]              @relation("EmployeeDocuments")
   history                     EmployeeAssignmentHistory[]
   lifecycleEvents             EmployeeLifecycleEvent[]
@@ -1318,6 +1336,62 @@ model AttendanceCorrectionRequest {
 
   @@index([employeeId, attendanceDate])
   @@index([status, createdAt])
+}
+
+model MonthlyAttendanceSummary {
+  id                      String                          @id @default(cuid())
+  employeeId              String
+  employee                Employee                        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  month                   DateTime                        @db.Date
+  status                  AttendanceSummaryStatus         @default(DRAFT)
+  calculationStatus       AttendanceCalculationStatus     @default(BLOCKED)
+  blockingIssues          Json
+  configurationSnapshot   Json
+  result                  Json
+  monthlyFixedSalary      Decimal?                        @db.Decimal(12, 2)
+  salaryDivisor           Int?
+  payableWorkingMinutes   Int?
+  paidDays                Decimal                         @default(0) @db.Decimal(8, 4)
+  lateDeduction           Decimal                         @default(0) @db.Decimal(20, 8)
+  earlyDepartureDeduction Decimal                         @default(0) @db.Decimal(20, 8)
+  totalAttendanceImpact   Decimal                         @default(0) @db.Decimal(20, 8)
+  version                 Int                             @default(1)
+  calculatedAt            DateTime                        @default(now())
+  reviewedById            String?                         @db.Uuid
+  reviewedBy              User?                           @relation("AttendanceSummaryReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt              DateTime?
+  approvedById            String?                         @db.Uuid
+  approvedBy              User?                           @relation("AttendanceSummaryApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedAt              DateTime?
+  lockedById              String?                         @db.Uuid
+  lockedBy                User?                           @relation("AttendanceSummaryLocker", fields: [lockedById], references: [id], onDelete: Restrict)
+  lockedAt                DateTime?
+  createdAt               DateTime                        @default(now())
+  updatedAt               DateTime                        @updatedAt
+  audits                  MonthlyAttendanceSummaryAudit[]
+
+  @@unique([employeeId, month])
+  @@index([month, status])
+  @@index([employeeId, month])
+  @@index([calculationStatus, month])
+}
+
+model MonthlyAttendanceSummaryAudit {
+  id         String                   @id @default(cuid())
+  summaryId  String
+  summary    MonthlyAttendanceSummary @relation(fields: [summaryId], references: [id], onDelete: Restrict)
+  actorId    String                   @db.Uuid
+  actor      User                     @relation("AttendanceSummaryAuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  action     String
+  fromStatus AttendanceSummaryStatus?
+  toStatus   AttendanceSummaryStatus?
+  version    Int
+  reason     String?
+  snapshot   Json?
+  createdAt  DateTime                 @default(now())
+
+  @@index([summaryId, createdAt])
+  @@index([actorId, createdAt])
 }
 
 model EmployeeFaceCapture {

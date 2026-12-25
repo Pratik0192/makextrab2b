@@ -1,0 +1,274 @@
+import { getFixedMonthlySalary } from "./config.ts";
+
+export type ChargePolicy = "NONE" | "AFTER_GRACE_EXCESS" | "AFTER_GRACE_FULL";
+export type SummaryAction = "review" | "approve" | "lock" | "reopen";
+export function summaryTransitionError(status: string, calculationStatus: string, action: SummaryAction): string | null {
+  if (status === "LOCKED" && action !== "reopen") return "LOCKED";
+  if (action === "review" && status !== "CALCULATED") return "INVALID_TRANSITION";
+  if (action === "approve" && status !== "REVIEWED") return "INVALID_TRANSITION";
+  if (action === "lock" && status !== "APPROVED") return "INVALID_TRANSITION";
+  if (action === "reopen" && status !== "APPROVED" && status !== "LOCKED") return "INVALID_TRANSITION";
+  if ((action === "review" || action === "approve") && calculationStatus !== "READY") return "BLOCKED";
+  return null;
+}
+export type AttendanceCalculationConfig = {
+  monthlyFixedSalary: number | null;
+  salaryDivisor: number | null;
+  payableWorkingMinutes: number | null;
+  breakMinutes: number | null;
+  latePolicy: ChargePolicy | null;
+  earlyDeparturePolicy: ChargePolicy | null;
+  earlyDepartureEnabled: boolean | null;
+  halfDayMinimumMinutes: number | null;
+  fullDayMinimumMinutes: number | null;
+  overtimeThresholdMinutes: number | null;
+  overtimeRequiresApproval: boolean | null;
+  weeklyOffPaid: boolean | null;
+  publicHolidayDates: string[] | null;
+  publicHolidayPaid: boolean | null;
+  blockers: string[];
+};
+
+const integerSetting = (name: string, min: number, max: number): number | null => {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return null;
+  if (!/^\d+$/.test(raw.trim())) throw new Error(`${name} must be a whole number.`);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`${name} must be between ${min} and ${max}.`);
+  return value;
+};
+
+const booleanSetting = (name: string): boolean | null => {
+  const value = process.env[name]?.trim().toLowerCase();
+  if (value === undefined || value === "") return null;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(`${name} must be true or false.`);
+};
+
+const chargePolicy = (name: string): ChargePolicy | null => {
+  const value = process.env[name]?.trim().toUpperCase();
+  if (!value) return null;
+  if (value === "NONE" || value === "AFTER_GRACE_EXCESS" || value === "AFTER_GRACE_FULL") return value;
+  throw new Error(`${name} must be NONE, AFTER_GRACE_EXCESS, or AFTER_GRACE_FULL.`);
+};
+
+const holidayDates = (): string[] | null => {
+  const raw = process.env.HRMS_PUBLIC_HOLIDAYS_JSON;
+  if (raw === undefined || raw.trim() === "") return null;
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { throw new Error("HRMS_PUBLIC_HOLIDAYS_JSON must be a JSON array of YYYY-MM-DD dates."); }
+  if (!Array.isArray(value) || value.some((date) => typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)) throw new Error("HRMS_PUBLIC_HOLIDAYS_JSON must be a JSON array of valid YYYY-MM-DD dates.");
+  return [...new Set(value as string[])].sort();
+};
+
+export function getAttendanceCalculationConfig(): AttendanceCalculationConfig {
+  const blockers: string[] = [];
+  let monthlyFixedSalary: number | null = null;
+  try { monthlyFixedSalary = getFixedMonthlySalary(); } catch { blockers.push("HRMS_FIXED_MONTHLY_SALARY is missing or invalid."); }
+  const salaryDivisor = integerSetting("HRMS_SALARY_DIVISOR", 1, 31);
+  const payableWorkingMinutes = integerSetting("HRMS_PAYABLE_WORKING_MINUTES", 1, 1440);
+  const breakMinutes = integerSetting("HRMS_BREAK_MINUTES", 0, 720);
+  const latePolicy = chargePolicy("HRMS_LATE_CHARGE_POLICY");
+  const earlyDeparturePolicy = chargePolicy("HRMS_EARLY_DEPARTURE_CHARGE_POLICY");
+  const earlyDepartureEnabled = booleanSetting("HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED");
+  const halfDayMinimumMinutes = integerSetting("HRMS_HALF_DAY_MINIMUM_MINUTES", 1, 1440);
+  const fullDayMinimumMinutes = integerSetting("HRMS_FULL_DAY_MINIMUM_MINUTES", 1, 1440);
+  const overtimeThresholdMinutes = integerSetting("HRMS_OVERTIME_THRESHOLD_MINUTES", 0, 1440);
+  const overtimeRequiresApproval = booleanSetting("HRMS_OVERTIME_REQUIRES_APPROVAL");
+  const weeklyOffPaid = booleanSetting("HRMS_WEEKLY_OFF_PAID");
+  const publicHolidayDates = holidayDates();
+  const publicHolidayPaid = booleanSetting("HRMS_PUBLIC_HOLIDAY_PAID");
+  if (salaryDivisor === null) blockers.push("Salary divisor requires company configuration (26 is proposed only).");
+  if (payableWorkingMinutes === null) blockers.push("Payable working minutes require company configuration (540 is proposed only).");
+  if (breakMinutes === null) blockers.push("Break duration and treatment require company configuration.");
+  if (latePolicy === null) blockers.push("Late-arrival grace and chargeability policy require company configuration.");
+  if (earlyDepartureEnabled === null || earlyDeparturePolicy === null) blockers.push("Early-departure deduction policy requires company configuration.");
+  if (halfDayMinimumMinutes === null || fullDayMinimumMinutes === null || (halfDayMinimumMinutes !== null && fullDayMinimumMinutes !== null && fullDayMinimumMinutes < halfDayMinimumMinutes)) blockers.push("Half-day and full-day duration thresholds require valid company configuration.");
+  if (overtimeThresholdMinutes === null || overtimeRequiresApproval === null) blockers.push("Overtime threshold and approval policy require company configuration.");
+  if (weeklyOffPaid === null) blockers.push("Weekly-off pay treatment requires company configuration.");
+  if (publicHolidayDates === null || publicHolidayPaid === null) blockers.push("Public holiday dates and pay treatment require company configuration.");
+  blockers.push("Approved leave records are not available; leave reconciliation is required before approval.");
+  return { monthlyFixedSalary, salaryDivisor, payableWorkingMinutes, breakMinutes, latePolicy, earlyDeparturePolicy, earlyDepartureEnabled, halfDayMinimumMinutes, fullDayMinimumMinutes, overtimeThresholdMinutes, overtimeRequiresApproval, weeklyOffPaid, publicHolidayDates, publicHolidayPaid, blockers };
+}
+
+export function elapsedWholeMinutes(from: Date, to: Date): number {
+  return Math.floor((to.getTime() - from.getTime()) / 60_000);
+}
+
+export function chargeableMinutes(actual: number, grace: number, policy: ChargePolicy): number {
+  if (policy === "NONE") return actual;
+  if (policy === "AFTER_GRACE_EXCESS") return Math.max(0, actual - grace);
+  return actual > grace ? actual : 0;
+}
+
+export function indiaLocalInstant(date: string, time: string, nextDay = false): Date {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + (nextDay ? 1 : 0), hour, minute) - 330 * 60_000);
+}
+
+export function fixedPrecisionRate(monthlySalary: number, divisor: number, payableMinutes: number): string {
+  return String(Math.floor(Math.round(monthlySalary * 100) * 1_000_000 / (divisor * payableMinutes)));
+}
+
+export function decimalFromScaledInteger(value: number, scale = 100_000_000): string {
+  const negative = value < 0;
+  const absolute = Math.abs(Math.trunc(value));
+  const whole = Math.floor(absolute / scale);
+  const fractional = String(absolute % scale).padStart(8, "0");
+  return `${negative ? "-" : ""}${whole}.${fractional}`;
+}
+
+export function calculateDeduction(monthlySalary: number, divisor: number, payableMinutes: number, minutes: number): string {
+  const salaryCents = Math.round(monthlySalary * 100);
+  const scaledDeduction = Math.floor(salaryCents * 1_000_000 * minutes / (divisor * payableMinutes));
+  return decimalFromScaledInteger(scaledDeduction);
+}
+
+export function formatMoneyFromScaled(value: number): string {
+  const cents = Math.floor((value + 500_000) / 1_000_000);
+  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+export function formatMoney(value: string): string {
+  const negative = value.startsWith("-");
+  const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".");
+  let scaled = Number(whole) * 100_000_000 + Number(fraction.padEnd(8, "0").slice(0, 8));
+  if (negative) scaled = -scaled;
+  const sign = scaled < 0 ? "-" : "";
+  const absolute = Math.abs(scaled);
+  const cents = Math.floor((absolute + 500_000) / 1_000_000);
+  return `${sign}${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+export type AttendanceDayInput = {
+  date: string;
+  joiningDate: string;
+  lastWorkingDate: string | null;
+  weeklyOffDay: string | null;
+  shift: { startTime: string; endTime: string; gracePeriodMinutes: number } | null;
+  attendance: { checkInAt: Date | null; checkOutAt: Date | null; shiftStartTimeSnapshot: string | null; shiftEndTimeSnapshot: string | null; shiftGracePeriodMinutesSnapshot: number | null } | null;
+  hasBlockingException: boolean;
+  hasPendingCorrection: boolean;
+  nowDate: string;
+};
+
+export type DailyCalculation = {
+  date: string;
+  status: string;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  actualCheckInAt: string | null;
+  actualCheckOutAt: string | null;
+  scheduledWorkingMinutes: number | null;
+  grossWorkedMinutes: number | null;
+  netWorkedMinutes: number | null;
+  actualLateMinutes: number | null;
+  chargeableLateMinutes: number | null;
+  actualEarlyDepartureMinutes: number | null;
+  chargeableEarlyDepartureMinutes: number | null;
+  potentialOvertimeMinutes: number | null;
+  approvedOvertimeMinutes: number;
+  paidDayContribution: number | null;
+  unpaidDayContribution: number | null;
+  lateDeduction: string | null;
+  earlyDepartureDeduction: string | null;
+  exception: string | null;
+};
+
+function addDays(date: string, count: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + count)).toISOString().slice(0, 10);
+}
+
+function indiaWeekday(date: string): string {
+  return ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][new Date(`${date}T00:00:00Z`).getUTCDay()];
+}
+
+function shiftTimes(date: string, shift: { startTime: string; endTime: string }) {
+  const overnight = shift.endTime <= shift.startTime;
+  return {
+    start: indiaLocalInstant(date, shift.startTime),
+    end: indiaLocalInstant(date, shift.endTime, overnight),
+    scheduledEndDate: overnight ? addDays(date, 1) : date,
+  };
+}
+
+export function calculateAttendanceDay(input: AttendanceDayInput, config: AttendanceCalculationConfig): DailyCalculation {
+  const blank = (status: string, exception: string | null = null): DailyCalculation => ({ date: input.date, status, scheduledStart: null, scheduledEnd: null, actualCheckInAt: input.attendance?.checkInAt?.toISOString() ?? null, actualCheckOutAt: input.attendance?.checkOutAt?.toISOString() ?? null, scheduledWorkingMinutes: null, grossWorkedMinutes: null, netWorkedMinutes: null, actualLateMinutes: null, chargeableLateMinutes: null, actualEarlyDepartureMinutes: null, chargeableEarlyDepartureMinutes: null, potentialOvertimeMinutes: null, approvedOvertimeMinutes: 0, paidDayContribution: null, unpaidDayContribution: null, lateDeduction: null, earlyDepartureDeduction: null, exception });
+  if (input.date < input.joiningDate || (input.lastWorkingDate && input.date > input.lastWorkingDate)) return blank("NOT_EMPLOYED");
+  const publicHoliday = config.publicHolidayDates?.includes(input.date) ?? false;
+  if (!input.weeklyOffDay) return blank("BLOCKED", "Employee has no applicable weekly-off assignment.");
+  const weekOff = input.weeklyOffDay === indiaWeekday(input.date);
+  if (input.date > input.nowDate) return blank(weekOff ? "WEEKLY_OFF" : "FUTURE", null);
+  if (input.hasBlockingException) return blank("EXCEPTION", "Unresolved attendance exception blocks calculation.");
+  if (input.hasPendingCorrection) return blank("CORRECTION_PENDING", "Attendance correction is pending review.");
+  if (weekOff && !input.attendance) return { ...blank("WEEKLY_OFF"), paidDayContribution: config.weeklyOffPaid === null ? null : config.weeklyOffPaid ? 1 : 0, unpaidDayContribution: config.weeklyOffPaid === null ? null : config.weeklyOffPaid ? 0 : 1 };
+  if (publicHoliday && !input.attendance) return { ...blank("PUBLIC_HOLIDAY"), paidDayContribution: config.publicHolidayPaid === null ? null : config.publicHolidayPaid ? 1 : 0, unpaidDayContribution: config.publicHolidayPaid === null ? null : config.publicHolidayPaid ? 0 : 1 };
+  if (publicHoliday && input.attendance) return blank("BLOCKED", "Work on a public holiday needs an explicit company pay/comp-off policy.");
+  if (!input.shift && !input.attendance) return blank("BLOCKED", "Employee has no applicable shift assignment.");
+  if (!input.attendance) return { ...blank("ABSENT"), paidDayContribution: 0, unpaidDayContribution: 1 };
+  const startTime = input.attendance.shiftStartTimeSnapshot;
+  const endTime = input.attendance.shiftEndTimeSnapshot;
+  const grace = input.attendance.shiftGracePeriodMinutesSnapshot;
+  if (!startTime || !endTime || grace === null) return blank("BLOCKED", "Attendance row has no saved shift schedule snapshot.");
+  const shift = { startTime, endTime };
+  const times = shiftTimes(input.date, shift);
+  const scheduledWorkingMinutes = config.payableWorkingMinutes;
+  const actualCheckInAt = input.attendance.checkInAt;
+  const actualCheckOutAt = input.attendance.checkOutAt;
+  let grossWorkedMinutes: number | null = null;
+  let netWorkedMinutes: number | null = null;
+  let actualEarlyDepartureMinutes: number | null = null;
+  let chargeableEarlyDepartureMinutes: number | null = null;
+  let potentialOvertimeMinutes: number | null = null;
+  if (actualCheckInAt && actualCheckOutAt) {
+    grossWorkedMinutes = elapsedWholeMinutes(actualCheckInAt, actualCheckOutAt);
+    if (grossWorkedMinutes < 0) return blank("INVALID_SEQUENCE", "Check-out precedes check-in.");
+    netWorkedMinutes = config.breakMinutes === null ? null : Math.max(0, grossWorkedMinutes - config.breakMinutes);
+    actualEarlyDepartureMinutes = Math.max(0, elapsedWholeMinutes(actualCheckOutAt, times.end));
+    chargeableEarlyDepartureMinutes = config.earlyDeparturePolicy === null ? null : chargeableMinutes(actualEarlyDepartureMinutes, grace, config.earlyDeparturePolicy);
+    potentialOvertimeMinutes = netWorkedMinutes === null || scheduledWorkingMinutes === null || config.overtimeThresholdMinutes === null ? null : Math.max(0, netWorkedMinutes - scheduledWorkingMinutes - config.overtimeThresholdMinutes);
+  }
+  const actualLateMinutes = actualCheckInAt ? Math.max(0, elapsedWholeMinutes(times.start, actualCheckInAt)) : null;
+  const chargeableLateMinutes = actualLateMinutes === null || config.latePolicy === null ? null : chargeableMinutes(actualLateMinutes, grace, config.latePolicy);
+  const complete = Boolean(actualCheckInAt && actualCheckOutAt);
+  const paidDayContribution = complete && netWorkedMinutes !== null && config.halfDayMinimumMinutes !== null && config.fullDayMinimumMinutes !== null ? netWorkedMinutes < config.halfDayMinimumMinutes ? 0 : netWorkedMinutes < config.fullDayMinimumMinutes ? 0.5 : 1 : null;
+  const status = !actualCheckInAt ? "MISSING_CHECK_IN" : !actualCheckOutAt ? "MISSING_CHECK_OUT" : paidDayContribution === 0.5 ? "HALF_DAY" : paidDayContribution === 0 ? "SHORT_ATTENDANCE" : "PRESENT";
+  const overlapsDayBasedReduction = paidDayContribution !== 1 && ((chargeableLateMinutes ?? 0) > 0 || (chargeableEarlyDepartureMinutes ?? 0) > 0);
+  const salary = config.monthlyFixedSalary;
+  const divisor = config.salaryDivisor;
+  const payableMinutes = config.payableWorkingMinutes;
+  const canCalculateDeduction = salary !== null && divisor !== null && payableMinutes !== null;
+  const lateDeduction = canCalculateDeduction && complete && !overlapsDayBasedReduction && chargeableLateMinutes !== null ? calculateDeduction(salary, divisor, payableMinutes, chargeableLateMinutes) : null;
+  const earlyDepartureDeduction = canCalculateDeduction && complete && !overlapsDayBasedReduction && config.earlyDepartureEnabled && chargeableEarlyDepartureMinutes !== null ? calculateDeduction(salary, divisor, payableMinutes, chargeableEarlyDepartureMinutes) : complete && !overlapsDayBasedReduction && config.earlyDepartureEnabled === false ? "0.00000000" : null;
+  const exception = !complete ? "Incomplete attendance; financial time deductions are blocked." : overlapsDayBasedReduction ? "Partial-day salary and time deductions may overlap; financial deductions are blocked pending policy." : null;
+  return { date: input.date, status, scheduledStart: times.start.toISOString(), scheduledEnd: times.end.toISOString(), actualCheckInAt: actualCheckInAt?.toISOString() ?? null, actualCheckOutAt: actualCheckOutAt?.toISOString() ?? null, scheduledWorkingMinutes, grossWorkedMinutes, netWorkedMinutes, actualLateMinutes, chargeableLateMinutes, actualEarlyDepartureMinutes, chargeableEarlyDepartureMinutes, potentialOvertimeMinutes, approvedOvertimeMinutes: 0, paidDayContribution, unpaidDayContribution: paidDayContribution === null ? null : 1 - paidDayContribution, lateDeduction, earlyDepartureDeduction, exception };
+}
+
+export function aggregateAttendanceDays(days: DailyCalculation[], config: AttendanceCalculationConfig) {
+  const sum = (select: (day: DailyCalculation) => number | null) => days.reduce((total, day) => total + (select(day) ?? 0), 0);
+  const scaled = (value: string | null) => {
+    if (!value) return 0;
+    const negative = value.startsWith("-");
+    const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".");
+    const amount = Number(whole) * 100_000_000 + Number(fraction.padEnd(8, "0").slice(0, 8));
+    return negative ? -amount : amount;
+  };
+  const lateDeductionScaled = days.reduce((total, day) => total + scaled(day.lateDeduction), 0);
+  const earlyDeductionScaled = days.reduce((total, day) => total + scaled(day.earlyDepartureDeduction), 0);
+  const paidDays = sum((day) => day.paidDayContribution);
+  const dailyRateScaled = config.monthlyFixedSalary !== null && config.salaryDivisor ? Math.floor(Math.round(config.monthlyFixedSalary * 100) * 1_000_000 / config.salaryDivisor) : null;
+  const earnedScaled = dailyRateScaled === null ? null : Math.floor(dailyRateScaled * Math.round(paidDays * 10_000) / 10_000);
+  const attendanceImpactScaled = lateDeductionScaled + earlyDeductionScaled;
+  const unresolved = days.filter((day) => day.exception).map((day) => `${day.date}: ${day.exception}`);
+  const blockers = [...new Set([...config.blockers, ...unresolved])];
+  return {
+    counts: { scheduledWorkingDays: days.filter((day) => day.status !== "NOT_EMPLOYED" && day.status !== "FUTURE" && day.status !== "WEEKLY_OFF").length, presentDays: days.filter((day) => day.status === "PRESENT").length, absentDays: days.filter((day) => day.status === "ABSENT").length, halfDays: days.filter((day) => day.status === "HALF_DAY").length, shortAttendanceDays: days.filter((day) => day.status === "SHORT_ATTENDANCE").length, paidLeaveDays: days.filter((day) => day.status === "PAID_LEAVE").length, unpaidLeaveDays: days.filter((day) => day.status === "UNPAID_LEAVE").length, weeklyOffs: days.filter((day) => day.status === "WEEKLY_OFF").length, publicHolidays: days.filter((day) => day.status === "PUBLIC_HOLIDAY").length, otherPayableDays: days.filter((day) => day.status === "OTHER_PAYABLE").length },
+    totals: { paidDays, unpaidDays: sum((day) => day.unpaidDayContribution), actualWorkedMinutes: sum((day) => day.netWorkedMinutes), scheduledWorkingMinutes: sum((day) => day.scheduledWorkingMinutes), lateArrivals: days.filter((day) => (day.actualLateMinutes ?? 0) > 0).length, actualLateMinutes: sum((day) => day.actualLateMinutes), chargeableLateMinutes: sum((day) => day.chargeableLateMinutes), earlyDepartures: days.filter((day) => (day.actualEarlyDepartureMinutes ?? 0) > 0).length, actualEarlyDepartureMinutes: sum((day) => day.actualEarlyDepartureMinutes), chargeableEarlyDepartureMinutes: sum((day) => day.chargeableEarlyDepartureMinutes), potentialOvertimeMinutes: sum((day) => day.potentialOvertimeMinutes), approvedOvertimeMinutes: sum((day) => day.approvedOvertimeMinutes) },
+    salary: { monthlyFixedSalary: config.monthlyFixedSalary, dailySalaryRate: dailyRateScaled === null ? null : decimalFromScaledInteger(dailyRateScaled), perMinuteRate: config.monthlyFixedSalary !== null && config.salaryDivisor && config.payableWorkingMinutes ? decimalFromScaledInteger(Math.floor(Math.round(config.monthlyFixedSalary * 100) * 1_000_000 / (config.salaryDivisor * config.payableWorkingMinutes))) : null, lateDeduction: decimalFromScaledInteger(lateDeductionScaled), earlyDepartureDeduction: decimalFromScaledInteger(earlyDeductionScaled), totalAttendanceImpact: decimalFromScaledInteger(attendanceImpactScaled), informationalPaidDayReductions: dailyRateScaled === null ? null : { absence: decimalFromScaledInteger(dailyRateScaled * days.filter((day) => day.status === "ABSENT").length), unpaidLeave: decimalFromScaledInteger(dailyRateScaled * days.filter((day) => day.status === "UNPAID_LEAVE").length), halfDay: decimalFromScaledInteger(Math.floor(dailyRateScaled * days.filter((day) => day.status === "HALF_DAY").length / 2)) }, estimatedEarnedFixedSalary: earnedScaled === null ? null : decimalFromScaledInteger(earnedScaled), estimatedAfterTimeDeductions: earnedScaled === null ? null : decimalFromScaledInteger(earnedScaled - attendanceImpactScaled) },
+    blockers,
+  };
+}
+

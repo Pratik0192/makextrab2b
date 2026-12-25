@@ -53,6 +53,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     logAttendanceDiagnostic("ATTENDANCE_EMPLOYEE_RESOLUTION_FAILED", { requestId }, "ACTIVE_EMPLOYEE_NOT_FOUND", "error");
     return NextResponse.json({ error: "No active employee profile is linked to this account." }, { status: 404, headers });
   }
+  const attendanceEmployeeId = employeeLink.id;
+  const attendanceActorId = auth.id;
   const now = new Date();
   const { action } = await context.params;
   if (action !== "check-in" && action !== "check-out") return NextResponse.json({ error: "Unknown attendance action." }, { status: 404, headers });
@@ -129,6 +131,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     : await prisma.dailyAttendance.findFirst({ where: { employeeId: employeeLink.id, attendanceDate: { gte: new Date(currentShiftDate.getTime() - 86_400_000), lte: currentShiftDate }, checkInAt: { not: null }, checkOutAt: null }, orderBy: { attendanceDate: "desc" } });
   if (action === "check-out" && existing && existing.attendanceDate.getTime() < currentShiftDate.getTime() && existing.shiftStartTimeSnapshot && existing.shiftEndTimeSnapshot && existing.shiftEndTimeSnapshot > existing.shiftStartTimeSnapshot) existing = null;
   const date = action === "check-out" && existing ? existing.attendanceDate : currentShiftDate;
+  const summaryMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+  const lockedSummary = await prisma.monthlyAttendanceSummary.findUnique({ where: { employeeId_month: { employeeId: employeeLink.id, month: summaryMonth } }, select: { status: true } });
+  if (lockedSummary?.status === "LOCKED") return NextResponse.json({ error: "This attendance month is locked. Contact a Super Admin before changing attendance." }, { status: 409, headers });
   if (action === "check-out" && !existing) existing = await prisma.dailyAttendance.findUnique({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: currentShiftDate } } });
   if (action === "check-in" && existing) {
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.DUPLICATE_ATTEMPT, AttendanceEventType.DUPLICATE_ATTEMPT, "DUPLICATE_CHECK_IN").catch(() => undefined);
@@ -183,6 +188,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     uploaded.push(faceAsset);
     logAttendanceDiagnostic("ATTENDANCE_EVIDENCE_STORED", diagnosticContext);
     const item = await prisma.$transaction(async (tx) => {
+      async function invalidateCalculatedSummary(attendanceDate: Date) {
+        const month = new Date(Date.UTC(attendanceDate.getUTCFullYear(), attendanceDate.getUTCMonth(), 1));
+        const summary = await tx.monthlyAttendanceSummary.findUnique({ where: { employeeId_month: { employeeId: attendanceEmployeeId, month } } });
+        if (!summary || summary.status === "LOCKED") return;
+        const issues = Array.isArray(summary.blockingIssues) ? summary.blockingIssues : [];
+        const changed = await tx.monthlyAttendanceSummary.updateMany({ where: { id: summary.id, version: summary.version, status: { not: "LOCKED" } }, data: { status: "DRAFT", calculationStatus: "BLOCKED", blockingIssues: [...issues, "Attendance changed after summary calculation."], reviewedById: null, reviewedAt: null, approvedById: null, approvedAt: null, version: { increment: 1 } } });
+        if (changed.count !== 1) throw new AttendanceError("The attendance summary changed concurrently. Please retry.", 409);
+        await tx.monthlyAttendanceSummaryAudit.create({ data: { summaryId: summary.id, actorId: attendanceActorId, action: "SOURCE_ATTENDANCE_CHANGED", fromStatus: summary.status, toStatus: "DRAFT", version: summary.version + 1, reason: `Attendance ${action} changed.`, snapshot: { previousResult: summary.result, previousConfiguration: summary.configurationSnapshot, previousBlockingIssues: summary.blockingIssues } } });
+      }
       if (action === "check-in" && attendanceDateForShift(new Date(), shift.startTime, shift.endTime).getTime() !== date.getTime()) throw new AttendanceError("The attendance day changed during verification. Please retry.", 409);
       if (action === "check-in") {
         const assignment = await tx.employee.findUnique({ where: { id: employeeLink.id }, select: { shiftId: true, weeklyOffDay: true } });
@@ -192,6 +206,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventType: AttendanceEventType.CHECK_IN_SUCCESS, occurredAt: now, idempotencyKey: key } });
         await tx.attendanceVerificationAttempt.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, status: AttendanceVerificationStatus.PASSED, score, threshold, durationMs } });
         await tx.attendanceEvidence.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_IN_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length } });
+        await invalidateCalculatedSummary(date);
         return attendance;
       }
       const changed = await tx.dailyAttendance.updateMany({ where: { employeeId: employeeLink.id, attendanceDate: date, checkInAt: { not: null }, checkOutAt: null }, data: { checkOutAt: now, checkOutVerificationStatus: AttendanceVerificationStatus.PASSED } });
@@ -200,6 +215,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventType: AttendanceEventType.CHECK_OUT_SUCCESS, occurredAt: now, idempotencyKey: key } });
       await tx.attendanceVerificationAttempt.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventId: event.id, status: AttendanceVerificationStatus.PASSED, score, threshold, durationMs } });
       await tx.attendanceEvidence.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_OUT_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length } });
+      await invalidateCalculatedSummary(date);
       return updated;
     }, { isolationLevel: "Serializable" });
     logAttendanceDiagnostic("ATTENDANCE_RECORDED", diagnosticContext);

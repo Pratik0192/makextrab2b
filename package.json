@@ -8,7 +8,7 @@
     "test:invoice-pdf": "node --experimental-strip-types --test src/lib/invoice-pdf-storage.test.mjs",
     "test:hrms": "node --experimental-strip-types --test src/lib/hrms/policy.test.mjs",
     "test:hrms-face": "node --experimental-strip-types --test src/lib/hrms/face-enrollment.test.mjs",
-    "test:hrms-attendance": "node --experimental-strip-types --test src/lib/hrms/attendance-policy.test.mjs",
+    "test:hrms-attendance": "node --experimental-strip-types --test src/lib/hrms/attendance-policy.test.mjs src/lib/hrms/attendance-calculation.test.mjs",
     "start": "next start",
     "startPm2": "pm2 start pm2.config.cjs --only Makextra --env production",
     "stopPm2": "pm2 stop pm2.config.cjs --only Makextra",

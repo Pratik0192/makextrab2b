@@ -1,0 +1,107 @@
+import { AttendanceSummaryStatus, Prisma } from "@/generated/prisma/client";
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
+import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
+import { aggregateAttendanceDays, calculateAttendanceDay, getAttendanceCalculationConfig, type AttendanceDayInput } from "@/lib/hrms/attendance-calculation";
+
+export const dynamic = "force-dynamic";
+const headers = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" };
+function parseMonth(value: unknown) {
+  if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return null;
+  const [year, month] = value.split("-").map(Number);
+  return { key: value, from: new Date(Date.UTC(year, month - 1, 1)), to: new Date(Date.UTC(year, month, 1)) };
+}
+const dateKey = (date: Date) => date.toISOString().slice(0, 10);
+const previousDay = (date: Date) => dateKey(new Date(date.getTime() - 86_400_000));
+
+export async function POST(request: NextRequest) {
+  const auth = await requireHrmsAdmin(request); if (isHrmsAuthFailure(auth)) return auth;
+  const body = await request.json().catch(() => null);
+  const range = parseMonth(body?.month);
+  if (!range) return NextResponse.json({ error: "Choose a valid attendance month." }, { status: 400, headers });
+  if (body.employeeId !== undefined && (typeof body.employeeId !== "string" || !body.employeeId)) return NextResponse.json({ error: "Choose a valid employee." }, { status: 400, headers });
+  let config;
+  try { config = getAttendanceCalculationConfig(); } catch {
+    return NextResponse.json({ error: "HRMS attendance calculation configuration is invalid. Review the server-only HRMS calculation settings." }, { status: 503, headers });
+  }
+  const nowDate = dateKey(attendanceDateValue(new Date()));
+  const latestDate = range.to.getTime() - 86_400_000 < new Date(`${nowDate}T00:00:00Z`).getTime() ? previousDay(range.to) : nowDate;
+  const employees = await prisma.employee.findMany({
+    where: { joiningDate: { lt: range.to }, ...(body.employeeId ? { id: body.employeeId } : {}) },
+    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    select: {
+      id: true, employeeCode: true, firstName: true, lastName: true, joiningDate: true, weeklyOffDay: true, shift: { select: { startTime: true, endTime: true, gracePeriodMinutes: true } },
+      department: { select: { name: true } }, designation: { select: { name: true } }, exit: { select: { lastWorkingDate: true } },
+      history: { where: { effectiveDate: { lt: range.to } }, orderBy: { effectiveDate: "asc" }, select: { effectiveDate: true, previousShiftStartTime: true, previousShiftEndTime: true, previousShiftGraceMinutes: true, newShiftStartTime: true, newShiftEndTime: true, newShiftGraceMinutes: true, previousWeeklyOffDay: true, newWeeklyOffDay: true } },
+      attendance: { where: { attendanceDate: { gte: range.from, lt: range.to } }, orderBy: { attendanceDate: "asc" }, select: { attendanceDate: true, checkInAt: true, checkOutAt: true, shiftStartTimeSnapshot: true, shiftEndTimeSnapshot: true, shiftGracePeriodMinutesSnapshot: true, weeklyOffSnapshot: true } },
+      attendanceExceptions: { where: { resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: range.from, lt: range.to } } }, { attendanceId: null, createdAt: { gte: new Date(range.from.getTime() - 330 * 60_000), lt: new Date(range.to.getTime() - 330 * 60_000) } }] }, select: { attendanceId: true, createdAt: true, attendance: { select: { attendanceDate: true } } } },
+      attendanceCorrections: { where: { status: "PENDING", attendanceDate: { gte: range.from, lt: range.to } }, select: { attendanceDate: true } },
+    },
+  });
+  if (body.employeeId && !employees.length) return NextResponse.json({ error: "Employee not found for this month." }, { status: 404, headers });
+  const summaries = employees.map((employee) => {
+    const attendanceByDate = new Map(employee.attendance.map((record) => [dateKey(record.attendanceDate), record]));
+    const exceptionDays = new Set(employee.attendanceExceptions.map((item) => item.attendance?.attendanceDate ? dateKey(item.attendance.attendanceDate) : dateKey(attendanceDateValue(item.createdAt))).filter(Boolean));
+    const pendingDays = new Set(employee.attendanceCorrections.map((item) => dateKey(item.attendanceDate)));
+    const history = employee.history.filter((item) => item.newShiftStartTime || item.newShiftEndTime || item.previousShiftStartTime || item.previousShiftEndTime);
+    const daily: ReturnType<typeof calculateAttendanceDay>[] = [];
+    for (let cursor = range.from; cursor < range.to; cursor = new Date(cursor.getTime() + 86_400_000)) {
+      const key = dateKey(cursor);
+      if (key > latestDate) continue;
+      const record = attendanceByDate.get(key) ?? null;
+      const priorHistory = history.filter((item) => dateKey(item.effectiveDate) <= key).at(-1);
+      const firstFutureHistory = history.find((item) => dateKey(item.effectiveDate) > key);
+      let shift = employee.shift;
+      let weeklyOffDay = employee.weeklyOffDay;
+      if (priorHistory) {
+        shift = priorHistory.newShiftStartTime && priorHistory.newShiftEndTime && priorHistory.newShiftGraceMinutes !== null ? { startTime: priorHistory.newShiftStartTime, endTime: priorHistory.newShiftEndTime, gracePeriodMinutes: priorHistory.newShiftGraceMinutes } : null;
+        weeklyOffDay = priorHistory.newWeeklyOffDay;
+      } else if (firstFutureHistory) {
+        shift = firstFutureHistory.previousShiftStartTime && firstFutureHistory.previousShiftEndTime && firstFutureHistory.previousShiftGraceMinutes !== null ? { startTime: firstFutureHistory.previousShiftStartTime, endTime: firstFutureHistory.previousShiftEndTime, gracePeriodMinutes: firstFutureHistory.previousShiftGraceMinutes } : null;
+        weeklyOffDay = firstFutureHistory.previousWeeklyOffDay;
+      }
+      if (record?.weeklyOffSnapshot) weeklyOffDay = record.weeklyOffSnapshot;
+      const input: AttendanceDayInput = {
+        date: key, joiningDate: dateKey(employee.joiningDate), lastWorkingDate: employee.exit?.lastWorkingDate ? dateKey(employee.exit.lastWorkingDate) : null, weeklyOffDay,
+        shift: record?.shiftStartTimeSnapshot && record.shiftEndTimeSnapshot && record.shiftGracePeriodMinutesSnapshot !== null ? { startTime: record.shiftStartTimeSnapshot, endTime: record.shiftEndTimeSnapshot, gracePeriodMinutes: record.shiftGracePeriodMinutesSnapshot } : shift,
+        attendance: record ? { checkInAt: record.checkInAt, checkOutAt: record.checkOutAt, shiftStartTimeSnapshot: record.shiftStartTimeSnapshot, shiftEndTimeSnapshot: record.shiftEndTimeSnapshot, shiftGracePeriodMinutesSnapshot: record.shiftGracePeriodMinutesSnapshot } : null,
+        hasBlockingException: exceptionDays.has(key),
+        hasPendingCorrection: pendingDays.has(key), nowDate,
+      };
+      daily.push(calculateAttendanceDay(input, config));
+    }
+    const aggregate = aggregateAttendanceDays(daily, config);
+    const result = { employee: { id: employee.id, employeeCode: employee.employeeCode, firstName: employee.firstName, lastName: employee.lastName, department: employee.department?.name ?? null, designation: employee.designation?.name ?? null }, month: range.key, counts: aggregate.counts, totals: aggregate.totals, salary: aggregate.salary, days: daily };
+    return { employeeId: employee.id, result, blockers: aggregate.blockers };
+  });
+  const summariesWritten: string[] = [];
+  try {
+    await prisma.$transaction(async (tx) => {
+      for (const calculated of summaries) {
+        const current = await tx.monthlyAttendanceSummary.findUnique({ where: { employeeId_month: { employeeId: calculated.employeeId, month: range.from } } });
+        if (current?.status === AttendanceSummaryStatus.LOCKED) throw new Error("LOCKED_SUMMARY");
+        const nextVersion = current ? current.version + 1 : 1;
+        const snapshot = config as unknown as Prisma.InputJsonValue;
+        const result = calculated.result as unknown as Prisma.InputJsonValue;
+        const blockers = calculated.blockers as unknown as Prisma.InputJsonValue;
+        if (current) {
+          const changed = await tx.monthlyAttendanceSummary.updateMany({ where: { id: current.id, version: current.version, status: { not: AttendanceSummaryStatus.LOCKED } }, data: { status: AttendanceSummaryStatus.CALCULATED, calculationStatus: calculated.blockers.length ? "BLOCKED" : "READY", blockingIssues: blockers, configurationSnapshot: snapshot, result, monthlyFixedSalary: config.monthlyFixedSalary, salaryDivisor: config.salaryDivisor, payableWorkingMinutes: config.payableWorkingMinutes, paidDays: String(calculated.result.totals.paidDays), lateDeduction: String(calculated.result.salary.lateDeduction), earlyDepartureDeduction: String(calculated.result.salary.earlyDepartureDeduction), totalAttendanceImpact: String(calculated.result.salary.totalAttendanceImpact), calculatedAt: new Date(), reviewedById: null, reviewedAt: null, approvedById: null, approvedAt: null, lockedById: null, lockedAt: null, version: nextVersion } });
+          if (changed.count !== 1) throw new Error("CONCURRENT_SUMMARY_UPDATE");
+          await tx.monthlyAttendanceSummaryAudit.create({ data: { summaryId: current.id, actorId: auth.id, action: "RECALCULATED", fromStatus: current.status, toStatus: AttendanceSummaryStatus.CALCULATED, version: nextVersion, snapshot: { previousStatus: current.status, previousVersion: current.version, previousResult: current.result, previousConfiguration: current.configurationSnapshot } as Prisma.InputJsonValue } });
+          summariesWritten.push(current.id);
+        } else {
+          const created = await tx.monthlyAttendanceSummary.create({ data: { employeeId: calculated.employeeId, month: range.from, status: AttendanceSummaryStatus.CALCULATED, calculationStatus: calculated.blockers.length ? "BLOCKED" : "READY", blockingIssues: blockers, configurationSnapshot: snapshot, result, monthlyFixedSalary: config.monthlyFixedSalary, salaryDivisor: config.salaryDivisor, payableWorkingMinutes: config.payableWorkingMinutes, paidDays: String(calculated.result.totals.paidDays), lateDeduction: String(calculated.result.salary.lateDeduction), earlyDepartureDeduction: String(calculated.result.salary.earlyDepartureDeduction), totalAttendanceImpact: String(calculated.result.salary.totalAttendanceImpact) } });
+          await tx.monthlyAttendanceSummaryAudit.create({ data: { summaryId: created.id, actorId: auth.id, action: "CALCULATED", toStatus: AttendanceSummaryStatus.CALCULATED, version: 1, snapshot: { configuration: config, result: calculated.result } as unknown as Prisma.InputJsonValue } });
+          summariesWritten.push(created.id);
+        }
+      }
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "LOCKED_SUMMARY") return NextResponse.json({ error: "A locked summary cannot be recalculated." }, { status: 409, headers });
+    if (message === "CONCURRENT_SUMMARY_UPDATE" || (typeof error === "object" && error !== null && "code" in error && (error.code === "P2002" || error.code === "P2034"))) return NextResponse.json({ error: "Another calculation changed this month. Refresh the summaries and retry." }, { status: 409, headers });
+    throw error;
+  }
+  return NextResponse.json({ month: range.key, calculated: summaries.length, summaryIds: summariesWritten, status: summaries.some((item) => item.blockers.length) ? "BLOCKED" : "READY" }, { headers });
+}
