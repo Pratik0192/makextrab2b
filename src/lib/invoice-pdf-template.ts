@@ -79,7 +79,7 @@ function date(input: Date | null | undefined): string {
   return input ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(input) : "—";
 }
 
-function safeLogoUrl(input: unknown): string | null {
+export function safeCompanyLogoUrl(input: unknown): string | null {
   if (typeof input !== "string") return null;
   try {
     const url = new URL(input);
@@ -93,7 +93,7 @@ export function renderInvoiceHtml(invoice: InvoicePdfRecord): string {
   const shipping = (invoice.shippingSnapshot ?? {}) as Record<string, unknown>;
   const address = [company.registeredAddress, company.state, company.pincode, company.country].filter(Boolean).join(", ");
   const shipAddress = [shipping.address, shipping.city, shipping.state, shipping.pincode, shipping.country].filter(Boolean).join(", ");
-  const logo = safeLogoUrl(company.logoUrl);
+  const logo = safeCompanyLogoUrl(company.logoUrl);
   const text = (input: unknown, fallback = "—") => value(input, fallback);
   const totals: Array<[string, unknown]> = [
     ["Taxable subtotal", invoice.taxableSubtotal], ["Discount", invoice.discountTotal],

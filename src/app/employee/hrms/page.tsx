@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { getCurrentUser } from "@/lib/auth";
 import SelfService from "@/app/employee/hrms/SelfService";
 import EmployeeWorkspaceShell from "@/components/hrms/EmployeeWorkspaceShell";
+import { canRecordPayrollPayments } from "@/lib/hrms/payroll-settlement";
 export const metadata: Metadata = {
   title: "Employee workspace · Makextra",
   manifest: "/manifest.webmanifest",
@@ -26,8 +27,9 @@ export default async function EmployeeHrmsPage() {
     ].includes(user.role)
   )
     redirect("/");
+  const payrollPaymentAccess = await canRecordPayrollPayments(user.id, user.role);
   return (
-    <EmployeeWorkspaceShell user={user}>
+    <EmployeeWorkspaceShell user={user} payrollPaymentAccess={payrollPaymentAccess}>
       <SelfService />
     </EmployeeWorkspaceShell>
   );

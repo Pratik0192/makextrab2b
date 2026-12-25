@@ -7,6 +7,9 @@ import FaceEnrollmentWizard from "@/app/employee/hrms/FaceEnrollmentWizard";
 import AttendanceCapture from "@/app/employee/hrms/AttendanceCapture";
 import EmployeeAttendanceSummary from "@/components/hrms/EmployeeAttendanceSummary";
 import EmployeeLeaveManagement from "@/components/hrms/EmployeeLeaveManagement";
+import EmployeeAttendanceHistory from "@/components/hrms/EmployeeAttendanceHistory";
+import EmployeeAttendanceCorrections from "@/components/hrms/EmployeeAttendanceCorrections";
+import EmployeePayrollSummary from "@/components/hrms/EmployeePayrollSummary";
 
 type SelfProfile = {
   employeeCode: string;
@@ -17,6 +20,10 @@ type SelfProfile = {
   mobile: string | null;
   email: string | null;
   address: string | null;
+  emergencyContactName: string | null;
+  emergencyRelationship: string | null;
+  emergencyMobile: string | null;
+  emergencyAddress: string | null;
   joiningDate: string;
   employmentType: string;
   workLocation: string | null;
@@ -44,6 +51,8 @@ type SelfProfile = {
 export default function SelfService() {
   const [item, setItem] = useState<SelfProfile | null>(null);
   const [error, setError] = useState("");
+  const [editingContacts, setEditingContacts] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
   useEffect(() => {
     void api
       .get("/api/hrms/me", { headers: { "Cache-Control": "no-store" } })
@@ -56,27 +65,24 @@ export default function SelfService() {
         ),
       );
   }, []);
-  if (!item && !error)
-    return (
-      <p className="mx-auto max-w-4xl text-sm text-slate-500">
-        Loading your employee profile…
-      </p>
-    );
-  if (error)
-    return (
-      <div className="mx-auto max-w-4xl rounded-xl border bg-white p-5">
-        <h1 className="font-semibold">Employee workspace</h1>
-        <p className="mt-2 text-sm text-slate-600">{error}</p>
-      </div>
-    );
+  async function saveContacts(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!item || profileBusy) return;
+    const form = event.currentTarget; const values = new FormData(form); setProfileBusy(true);
+    try {
+      const response = await api.patch("/api/hrms/me", { mobile: values.get("mobile"), address: values.get("address"), emergencyContactName: values.get("emergencyContactName"), emergencyRelationship: values.get("emergencyRelationship"), emergencyMobile: values.get("emergencyMobile"), emergencyAddress: values.get("emergencyAddress") });
+      setItem((current) => current ? { ...current, ...response.data.item } : current); setEditingContacts(false); toast.success("Contact information updated.");
+    } catch (requestError) { const responseError = requestError as { response?: { data?: { error?: string } } }; toast.error(responseError.response?.data?.error || "Contact information could not be updated."); }
+    finally { setProfileBusy(false); }
+  }
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <header>
         <h1 className="text-2xl font-semibold">My HRMS</h1>
-        <p className="text-sm text-slate-500">
-          Your employee information and attendance setup.
-        </p>
+        <p className="text-sm text-slate-500">Your employee information and attendance setup.</p>
       </header>
+      {error && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{error} Attendance, leave and payroll sections load independently below.</p>}
+      {!item && !error && <p className="text-sm text-slate-500">Loading your employee profile…</p>}
+      {item && <>
       <section className="grid gap-3 md:gap-4 rounded-xl border bg-white p-5 sm:grid-cols-[auto_1fr]">
         {item!.profilePhotoUrl ? (
           <img
@@ -97,7 +103,7 @@ export default function SelfService() {
           <p className="text-sm text-slate-500">
             Employee ID: {item!.employeeCode}
           </p>
-          {/* <p className="mt-2"> <span className="font-bold">Department:</span> {item!.department?.name || "—"} ·{" "}</p>  */}
+          <p className="mt-2"><span className="font-bold">Department:</span> {item.department?.name || "—"}</p>
           <p className="mt-2"><span className="font-bold">Designation:</span> {item!.designation?.name || "—"}</p> 
         </div>
         <div>
@@ -128,10 +134,20 @@ export default function SelfService() {
           </p>
         </div>
       </section>
-      <AttendanceCapture />
+      <section className="rounded-xl border bg-white p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold">Contact information</h2><p className="text-xs text-slate-500">Email and login identifiers are read-only. Contact updates do not change your account credentials.</p></div><button type="button" onClick={() => setEditingContacts((value) => !value)} className="rounded border px-3 py-2 text-sm">{editingContacts ? "Cancel" : "Edit contacts"}</button></div>
+        {editingContacts ? <form onSubmit={(event) => void saveContacts(event)} className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-sm">Mobile<input name="mobile" defaultValue={item.mobile ?? ""} maxLength={200} className="mt-1 w-full rounded border px-3 py-2"/></label><label className="text-sm">Email (read-only)<input value={item.email ?? ""} readOnly className="mt-1 w-full rounded border bg-slate-50 px-3 py-2"/></label><label className="text-sm sm:col-span-2">Address<textarea name="address" defaultValue={item.address ?? ""} maxLength={1000} rows={2} className="mt-1 w-full rounded border px-3 py-2"/></label><label className="text-sm">Emergency contact<input name="emergencyContactName" defaultValue={item.emergencyContactName ?? ""} maxLength={200} className="mt-1 w-full rounded border px-3 py-2"/></label><label className="text-sm">Relationship<input name="emergencyRelationship" defaultValue={item.emergencyRelationship ?? ""} maxLength={200} className="mt-1 w-full rounded border px-3 py-2"/></label><label className="text-sm">Emergency mobile<input name="emergencyMobile" defaultValue={item.emergencyMobile ?? ""} maxLength={200} className="mt-1 w-full rounded border px-3 py-2"/></label><label className="text-sm sm:col-span-2">Emergency address<textarea name="emergencyAddress" defaultValue={item.emergencyAddress ?? ""} maxLength={1000} rows={2} className="mt-1 w-full rounded border px-3 py-2"/></label><button disabled={profileBusy} className="rounded bg-[#572b30] px-3 py-2 text-sm text-white disabled:opacity-50 sm:col-span-2">{profileBusy ? "Saving…" : "Save contact information"}</button></form> : <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2"><p><strong>Mobile:</strong> {item.mobile || "—"}</p><p><strong>Email:</strong> {item.email || "—"}</p><p className="sm:col-span-2"><strong>Address:</strong> {item.address || "—"}</p><p><strong>Emergency contact:</strong> {item.emergencyContactName || "—"} {item.emergencyRelationship ? `(${item.emergencyRelationship})` : ""}</p><p><strong>Emergency mobile:</strong> {item.emergencyMobile || "—"}</p></div>}
+      </section>
+      </>}
+      <nav aria-label="Employee self-service shortcuts" className="flex flex-wrap gap-2 rounded-xl border bg-white p-3 text-sm"><a href="#today-attendance" className="rounded border px-3 py-2 text-[#7f303a]">Today’s attendance</a><a href="#attendance-history" className="rounded border px-3 py-2 text-[#7f303a]">Attendance history</a><a href="#leave-self-service" className="rounded border px-3 py-2 text-[#7f303a]">Leave</a><a href="#payroll-self-service" className="rounded border px-3 py-2 text-[#7f303a]">Salary & payslips</a></nav>
+      <div id="today-attendance"><AttendanceCapture /></div>
       <EmployeeAttendanceSummary />
-      <EmployeeLeaveManagement />
-      <FaceEnrollmentWizard profilePhotoUrl={item!.profilePhotoUrl} />
+      <div id="attendance-history" className="space-y-5"><EmployeeAttendanceHistory /></div>
+      <EmployeeAttendanceCorrections />
+      <div id="leave-self-service"><EmployeeLeaveManagement /></div>
+      <div id="payroll-self-service"><EmployeePayrollSummary /></div>
+      {item && <FaceEnrollmentWizard profilePhotoUrl={item.profilePhotoUrl} />}
+      {item && <>
       <section className="rounded-xl border bg-white p-5">
         <h2 className="font-semibold">My documents</h2>
         <ul className="mt-3 divide-y">
@@ -178,14 +194,7 @@ export default function SelfService() {
           </p>
         )}
       </section>
-      <button
-        className="rounded border px-3 py-2 text-sm"
-        onClick={() =>
-          toast.message("Contact a Super Admin to update employee details.")
-        }
-      >
-        Request a profile update
-      </button>
+      </>}
     </div>
   );
 }

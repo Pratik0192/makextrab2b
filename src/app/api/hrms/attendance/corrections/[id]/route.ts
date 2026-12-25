@@ -17,6 +17,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       if (!current) throw new ReviewError("Correction request not found.", 404);
       if (current.status !== AttendanceCorrectionStatus.PENDING) throw new ReviewError("This correction has already been reviewed.", 409);
       const approved = body.action === "approve", reviewedAt = new Date();
+      if (approved) {
+        const month = new Date(Date.UTC(current.attendanceDate.getUTCFullYear(), current.attendanceDate.getUTCMonth(), 1));
+        const finalisedPayroll = await tx.payrollItem.findFirst({ where: { employeeId: current.employeeId, preparation: { month, finalisedAt: { not: null } } }, select: { id: true } });
+        if (finalisedPayroll) throw new ReviewError("Payroll for this month is finalised. Use the authorized post-finalisation adjustment workflow; attendance cannot be changed here.", 409);
+      }
       let attendanceId = current.attendanceId;
       let approvedCheckOutAt: Date | null = null;
       if (approved) {

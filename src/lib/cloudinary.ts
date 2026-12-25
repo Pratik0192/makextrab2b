@@ -1,7 +1,7 @@
 import "server-only";
 import { Readable } from "node:stream";
 import { v2 as cloudinary, type UploadApiResponse } from "cloudinary";
-import { InvoicePdfStorageError, normalizeInvoicePdfPublicId } from "@/lib/invoice-pdf-storage";
+import { InvoicePdfStorageError, isValidInvoicePdf, normalizeInvoicePdfPublicId } from "@/lib/invoice-pdf-storage";
 import { normalizeHrmsProfilePhoto } from "@/lib/hrms/profile-photo";
 
 const CLOUDINARY_FOLDER = "nextra/products";
@@ -240,6 +240,50 @@ export async function getPrivateInvoicePdfUrl(providerFileId: string, attachment
   const publicId = normalizeInvoicePdfPublicId(providerFileId);
   configureCloudinary();
   return cloudinary.utils.private_download_url(publicId, "pdf", { resource_type: "raw", type: "authenticated", expires_at: Math.floor(Date.now() / 1000) + 60, attachment });
+}
+
+const PAYSLIP_DOCUMENT_FOLDER = "nextra/payslips";
+export function normalizePayslipPdfPublicId(providerFileId: string): string {
+  if (!providerFileId.startsWith(`${PAYSLIP_DOCUMENT_FOLDER}/`) || providerFileId.includes("..")) throw new Error("Invalid payslip document identifier.");
+  const assetPath = providerFileId.slice(PAYSLIP_DOCUMENT_FOLDER.length + 1);
+  if (!/^[a-zA-Z0-9_-]{1,100}\/[a-zA-Z0-9_-]{1,100}\.pdf$/i.test(assetPath)) throw new Error("Invalid payslip document identifier.");
+  return providerFileId;
+}
+
+export async function uploadPrivatePayslipPdf(bytes: Buffer, payslipId: string): Promise<string> {
+  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(payslipId) || !isValidInvoicePdf(bytes)) throw new Error("Invalid payslip PDF.");
+  configureCloudinary();
+  const publicId = `${PAYSLIP_DOCUMENT_FOLDER}/${payslipId}/${crypto.randomUUID()}.pdf`;
+  let uploaded: UploadApiResponse;
+  try {
+    uploaded = await new Promise<UploadApiResponse>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        { public_id: publicId, resource_type: "raw", type: "authenticated", overwrite: false },
+        (error, result) => error || !result ? reject(error ?? new Error("Cloudinary returned no payslip PDF upload result.")) : resolve(result),
+      );
+      Readable.from(bytes).pipe(stream);
+    });
+  } catch (error) {
+    throw new Error("Payslip PDF upload failed.", { cause: error });
+  }
+  try { return normalizePayslipPdfPublicId(uploaded.public_id); }
+  catch (error) {
+    try { await cloudinary.uploader.destroy(uploaded.public_id, { resource_type: "raw", type: "authenticated", invalidate: true }); } catch { /* Keep the invalid asset inaccessible; never return its identifier. */ }
+    throw new Error("Cloudinary returned an invalid payslip PDF identifier.", { cause: error });
+  }
+}
+
+export async function getPrivatePayslipPdfUrl(providerFileId: string, attachment = false): Promise<string> {
+  const publicId = normalizePayslipPdfPublicId(providerFileId);
+  configureCloudinary();
+  return cloudinary.utils.private_download_url(publicId, "pdf", { resource_type: "raw", type: "authenticated", expires_at: Math.floor(Date.now() / 1000) + 60, attachment });
+}
+
+export async function deletePrivatePayslipPdf(providerFileId: string): Promise<void> {
+  const publicId = normalizePayslipPdfPublicId(providerFileId);
+  configureCloudinary();
+  const result = await cloudinary.uploader.destroy(publicId, { resource_type: "raw", type: "authenticated", invalidate: true });
+  if (result.result !== "ok" && result.result !== "not found") throw new Error("Cloudinary did not confirm payslip PDF cleanup.");
 }
 
 async function deleteImageAsset(publicId: string, folder: string): Promise<void> {

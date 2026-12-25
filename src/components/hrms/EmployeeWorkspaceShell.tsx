@@ -19,9 +19,11 @@ import { toast } from "sonner";
 export default function EmployeeWorkspaceShell({
   user,
   children,
+  payrollPaymentAccess = false,
 }: {
   user: AuthenticatedUser;
   children: React.ReactNode;
+  payrollPaymentAccess?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -31,6 +33,12 @@ export default function EmployeeWorkspaceShell({
     { href: "/employee/hrms", label: "My HRMS & attendance", icon: Users },
     ...(user.role === "SUPER_ADMIN"
       ? [{ href: "/admin/hrms", label: "HRMS administration", icon: Users }]
+      : []),
+    ...(payrollPaymentAccess
+      ? [{ href: "/employee/hrms/payroll-payments", label: "Payroll payments", icon: ListChecks }]
+      : []),
+    ...(user.role !== "CUSTOMER"
+      ? [{ href: "/employee/hrms/payslips", label: "My payslips", icon: ListChecks }]
       : []),
     ...(user.role === "SALES_EXECUTIVE"
       ? [
@@ -111,6 +119,8 @@ export default function EmployeeWorkspaceShell({
                 ? "Sales workspace"
                 : pathname === "/employee/dashboard"
                   ? "Employee dashboard"
+                  : pathname.startsWith("/employee/hrms/payslips")
+                    ? "My payslips"
                   : "My HRMS & attendance"}
             </h1>
           </div>

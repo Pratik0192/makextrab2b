@@ -98,6 +98,8 @@ const navigation: NavigationGroup[] = [
     items: [
       { label: "POS", href: "/admin/pos", icon: Store },
       { label: "HRMS", href: "/admin/hrms", icon: Users },
+      { label: "HRMS reports", href: "/admin/hrms/reports", icon: ChartNoAxesCombined },
+      { label: "HRMS settings & audit", href: "/admin/hrms/settings", icon: Settings },
       { label: "Attendance", href: "/admin/attendance", icon: CalendarDays },
       { label: "Leave", href: "/admin/leave", icon: FileClock },
       { label: "Payroll", href: "/admin/payroll", icon: Wallet },

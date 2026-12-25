@@ -14,5 +14,15 @@ export async function GET(request: NextRequest) {
   const [year, monthNumber] = month.split("-").map(Number);
   const period = new Date(Date.UTC(year, monthNumber - 1, 1));
   const item = await prisma.monthlyAttendanceSummary.findUnique({ where: { employeeId_month: { employeeId: employee.id, month: period } }, select: { id: true, month: true, status: true, calculationStatus: true, blockingIssues: true, result: true, calculatedAt: true, reviewedAt: true, approvedAt: true, lockedAt: true } });
-  return NextResponse.json({ month, item }, { headers });
+  if (!item) return NextResponse.json({ month, item: null }, { headers });
+  const source = item.result && typeof item.result === "object" && !Array.isArray(item.result) ? item.result as Record<string, unknown> : {};
+  const sourceCounts = source.counts && typeof source.counts === "object" && !Array.isArray(source.counts) ? source.counts as Record<string, unknown> : {};
+  const sourceTotals = source.totals && typeof source.totals === "object" && !Array.isArray(source.totals) ? source.totals as Record<string, unknown> : {};
+  const pick = (record: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((key) => Object.hasOwn(record, key)).map((key) => [key, record[key]]));
+  const attendanceKeys = ["scheduledWorkingDays", "presentDays", "absentDays", "halfDays", "shortAttendanceDays", "paidLeaveDays", "unpaidLeaveDays", "weeklyOffs", "publicHolidays", "otherPayableDays"];
+  const totalKeys = ["paidDays", "unpaidDays", "actualWorkedMinutes", "scheduledWorkingMinutes", "lateArrivals", "actualLateMinutes", "chargeableLateMinutes", "earlyDepartures", "actualEarlyDepartureMinutes", "chargeableEarlyDepartureMinutes", "potentialOvertimeMinutes", "approvedOvertimeMinutes"];
+  const dayKeys = ["date", "status", "scheduledStart", "scheduledEnd", "actualCheckInAt", "actualCheckOutAt", "netWorkedMinutes", "actualLateMinutes", "chargeableLateMinutes", "actualEarlyDepartureMinutes", "chargeableEarlyDepartureMinutes", "potentialOvertimeMinutes", "approvedOvertimeMinutes", "paidDayContribution", "approvedPaidLeaveDays", "approvedUnpaidLeaveDays", "exception"];
+  const days = Array.isArray(source.days) ? source.days.map((value) => value && typeof value === "object" && !Array.isArray(value) ? pick(value as Record<string, unknown>, dayKeys) : null).filter(Boolean) : [];
+  const safeItem = { id: item.id, month: item.month, status: item.status, calculationStatus: item.calculationStatus, blockingIssues: item.blockingIssues, calculatedAt: item.calculatedAt, reviewedAt: item.reviewedAt, approvedAt: item.approvedAt, lockedAt: item.lockedAt, result: { counts: pick(sourceCounts, attendanceKeys), totals: pick(sourceTotals, totalKeys), days } };
+  return NextResponse.json({ month, item: safeItem }, { headers });
 }
