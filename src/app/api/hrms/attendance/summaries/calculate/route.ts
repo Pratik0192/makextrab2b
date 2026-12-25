@@ -40,6 +40,25 @@ export async function POST(request: NextRequest) {
     },
   });
   if (body.employeeId && !employees.length) return NextResponse.json({ error: "Employee not found for this month." }, { status: 404, headers });
+  const employeeIds = employees.map((employee) => employee.id);
+  const [approvedLeave, leaveResolutions] = employeeIds.length ? await Promise.all([prisma.leaveApplication.findMany({ where: { employeeId: { in: employeeIds }, status: { in: ["APPROVED", "CANCELLATION_REQUESTED"] }, startDate: { lt: range.to }, endDate: { gte: range.from } }, select: { id: true, employeeId: true, approvedIsPaid: true, approvedContributions: true } }), prisma.leaveAttendanceResolution.findMany({ where: { application: { employeeId: { in: employeeIds } }, date: { gte: range.from, lt: range.to } }, select: { applicationId: true, date: true, resolution: true } })]) : [[], []];
+  const resolutionByApplicationDate = new Map(leaveResolutions.map((item) => [`${item.applicationId}:${dateKey(item.date)}`, item.resolution]));
+  const leaveByEmployeeDate = new Map<string, { paidDays: number; unpaidDays: number; conflicting: boolean; resolution?: "ATTENDANCE_PREVAILS" | "LEAVE_PREVAILS" }>();
+  for (const application of approvedLeave) {
+    const contributions = Array.isArray(application.approvedContributions) ? application.approvedContributions as Array<{ date: string; days: number }> : [];
+    for (const contribution of contributions) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(contribution.date) || contribution.date < dateKey(range.from) || contribution.date >= dateKey(range.to) || typeof contribution.days !== "number") continue;
+      const resolution = resolutionByApplicationDate.get(`${application.id}:${contribution.date}`);
+      if (resolution === "ATTENDANCE_PREVAILS") continue;
+      const key = `${application.employeeId}:${contribution.date}`;
+      const value = leaveByEmployeeDate.get(key) ?? { paidDays: 0, unpaidDays: 0, conflicting: false };
+      if (application.approvedIsPaid === true) value.paidDays += contribution.days;
+      else value.unpaidDays += contribution.days;
+      if (resolution === "LEAVE_PREVAILS") value.resolution = "LEAVE_PREVAILS";
+      if (value.paidDays + value.unpaidDays > 1) value.conflicting = true;
+      leaveByEmployeeDate.set(key, value);
+    }
+  }
   const summaries = employees.map((employee) => {
     const attendanceByDate = new Map(employee.attendance.map((record) => [dateKey(record.attendanceDate), record]));
     const exceptionDays = new Set(employee.attendanceExceptions.map((item) => item.attendance?.attendanceDate ? dateKey(item.attendance.attendanceDate) : dateKey(attendanceDateValue(item.createdAt))).filter(Boolean));
@@ -68,8 +87,11 @@ export async function POST(request: NextRequest) {
         attendance: record ? { checkInAt: record.checkInAt, checkOutAt: record.checkOutAt, shiftStartTimeSnapshot: record.shiftStartTimeSnapshot, shiftEndTimeSnapshot: record.shiftEndTimeSnapshot, shiftGracePeriodMinutesSnapshot: record.shiftGracePeriodMinutesSnapshot } : null,
         hasBlockingException: exceptionDays.has(key),
         hasPendingCorrection: pendingDays.has(key), nowDate,
+        leave: leaveByEmployeeDate.has(`${employee.id}:${key}`) ? { paidDays: leaveByEmployeeDate.get(`${employee.id}:${key}`)!.paidDays, unpaidDays: leaveByEmployeeDate.get(`${employee.id}:${key}`)!.unpaidDays, resolution: leaveByEmployeeDate.get(`${employee.id}:${key}`)!.resolution } : null,
       };
-      daily.push(calculateAttendanceDay(input, config));
+      const calculatedDay = calculateAttendanceDay(input, config);
+      if (leaveByEmployeeDate.get(`${employee.id}:${key}`)?.conflicting) calculatedDay.exception = "Approved leave contributions exceed one eligible day; resolve the leave conflict.";
+      daily.push(calculatedDay);
     }
     const aggregate = aggregateAttendanceDays(daily, config);
     const result = { employee: { id: employee.id, employeeCode: employee.employeeCode, firstName: employee.firstName, lastName: employee.lastName, department: employee.department?.name ?? null, designation: employee.designation?.name ?? null }, month: range.key, counts: aggregate.counts, totals: aggregate.totals, salary: aggregate.salary, days: daily };

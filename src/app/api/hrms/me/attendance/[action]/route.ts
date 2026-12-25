@@ -1,4 +1,4 @@
-import { AttendanceEventType, AttendanceExceptionType, AttendanceEvidenceType, AttendanceVerificationStatus, FaceEnrollmentStatus } from "@/generated/prisma/client";
+import { AttendanceEventType, AttendanceExceptionType, AttendanceEvidenceType, AttendanceVerificationStatus, FaceEnrollmentStatus, LeaveApplicationStatus } from "@/generated/prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
@@ -188,6 +188,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     uploaded.push(faceAsset);
     logAttendanceDiagnostic("ATTENDANCE_EVIDENCE_STORED", diagnosticContext);
     const item = await prisma.$transaction(async (tx) => {
+      async function recordApprovedLeaveConflict(attendanceId: string, attendanceDate: Date) {
+        const dateKey = attendanceDate.toISOString().slice(0, 10);
+        const applications = await tx.leaveApplication.findMany({ where: { employeeId: attendanceEmployeeId, status: { in: [LeaveApplicationStatus.APPROVED, LeaveApplicationStatus.CANCELLATION_REQUESTED] }, startDate: { lte: attendanceDate }, endDate: { gte: attendanceDate } }, select: { id: true, approvedContributions: true } });
+        for (const application of applications) {
+          const contributes = Array.isArray(application.approvedContributions) && application.approvedContributions.some((contribution) => contribution && typeof contribution === "object" && "date" in contribution && contribution.date === dateKey);
+          if (!contributes) continue;
+          const resolved = await tx.leaveAttendanceResolution.findUnique({ where: { applicationId_date: { applicationId: application.id, date: attendanceDate } }, select: { id: true } });
+          if (resolved) continue;
+          const existingException = await tx.attendanceException.findFirst({ where: { attendanceId, type: AttendanceExceptionType.LEAVE_ATTENDANCE_CONFLICT } });
+          if (!existingException) await tx.attendanceException.create({ data: { employeeId: attendanceEmployeeId, attendanceId, leaveApplicationId: application.id, type: AttendanceExceptionType.LEAVE_ATTENDANCE_CONFLICT, message: "Approved leave overlaps a successful attendance record. Super Admin must resolve which record applies." } });
+        }
+      }
       async function invalidateCalculatedSummary(attendanceDate: Date) {
         const month = new Date(Date.UTC(attendanceDate.getUTCFullYear(), attendanceDate.getUTCMonth(), 1));
         const summary = await tx.monthlyAttendanceSummary.findUnique({ where: { employeeId_month: { employeeId: attendanceEmployeeId, month } } });
@@ -206,6 +218,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventType: AttendanceEventType.CHECK_IN_SUCCESS, occurredAt: now, idempotencyKey: key } });
         await tx.attendanceVerificationAttempt.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, status: AttendanceVerificationStatus.PASSED, score, threshold, durationMs } });
         await tx.attendanceEvidence.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_IN_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length } });
+        await recordApprovedLeaveConflict(attendance.id, attendance.attendanceDate);
         await invalidateCalculatedSummary(date);
         return attendance;
       }
@@ -215,6 +228,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventType: AttendanceEventType.CHECK_OUT_SUCCESS, occurredAt: now, idempotencyKey: key } });
       await tx.attendanceVerificationAttempt.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventId: event.id, status: AttendanceVerificationStatus.PASSED, score, threshold, durationMs } });
       await tx.attendanceEvidence.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_OUT_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length } });
+      await recordApprovedLeaveConflict(updated.id, updated.attendanceDate);
       await invalidateCalculatedSummary(date);
       return updated;
     }, { isolationLevel: "Serializable" });

@@ -6,7 +6,7 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "test:invoice-pdf": "node --experimental-strip-types --test src/lib/invoice-pdf-storage.test.mjs",
-    "test:hrms": "node --experimental-strip-types --test src/lib/hrms/policy.test.mjs",
+    "test:hrms": "node --experimental-strip-types --test src/lib/hrms/policy.test.mjs src/lib/hrms/leave.test.mjs",
     "test:hrms-face": "node --experimental-strip-types --test src/lib/hrms/face-enrollment.test.mjs",
     "test:hrms-attendance": "node --experimental-strip-types --test src/lib/hrms/attendance-policy.test.mjs src/lib/hrms/attendance-calculation.test.mjs",
     "start": "next start",

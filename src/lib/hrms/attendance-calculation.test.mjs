@@ -81,6 +81,26 @@ test("monthly totals retain decimal precision and do not double-charge unpaid da
   assert.equal(result.salary.totalAttendanceImpact, "0.00000000");
 });
 
+test("approved paid and unpaid leave feed the existing paid-day and leave totals", () => {
+  const paid = calculateAttendanceDay({ ...input({ checkIn: null, checkOut: null }), attendance: null, leave: { paidDays: 1, unpaidDays: 0 } }, config);
+  const unpaid = calculateAttendanceDay({ ...input({ date: "2026-12-08", checkIn: null, checkOut: null }), attendance: null, leave: { paidDays: 0, unpaidDays: 1 } }, config);
+  const half = calculateAttendanceDay({ ...input({ date: "2026-12-09", checkIn: null, checkOut: null }), attendance: null, leave: { paidDays: 0.5, unpaidDays: 0 } }, config);
+  const result = aggregateAttendanceDays([paid, unpaid, half], config);
+  assert.equal(paid.paidDayContribution, 1);
+  assert.equal(unpaid.paidDayContribution, 0);
+  assert.equal(half.paidDayContribution, 0.5);
+  assert.equal(result.counts.paidLeaveDays, 1.5);
+  assert.equal(result.counts.unpaidLeaveDays, 1);
+  assert.equal(formatMoney(result.salary.estimatedEarnedFixedSalary), "1211.54");
+});
+
+test("approved leave never overwrites attendance or creates time deductions", () => {
+  const conflict = calculateAttendanceDay({ ...input({ checkIn: "11:15" }), leave: { paidDays: 1, unpaidDays: 0 } }, config);
+  assert.equal(conflict.status, "BLOCKED");
+  assert.match(conflict.exception, /conflicts with an attendance record/);
+  assert.equal(conflict.lateDeduction, null);
+});
+
 test("calculation config leaves proposed divisors and durations unresolved", () => {
   const names = ["HRMS_SALARY_DIVISOR", "HRMS_PAYABLE_WORKING_MINUTES", "HRMS_BREAK_MINUTES", "HRMS_LATE_CHARGE_POLICY", "HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED", "HRMS_EARLY_DEPARTURE_CHARGE_POLICY", "HRMS_HALF_DAY_MINIMUM_MINUTES", "HRMS_FULL_DAY_MINIMUM_MINUTES", "HRMS_OVERTIME_THRESHOLD_MINUTES", "HRMS_OVERTIME_REQUIRES_APPROVAL", "HRMS_WEEKLY_OFF_PAID", "HRMS_PUBLIC_HOLIDAYS_JSON", "HRMS_PUBLIC_HOLIDAY_PAID"];
   const prior = names.map((name) => process.env[name]);

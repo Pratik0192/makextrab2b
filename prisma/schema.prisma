@@ -72,6 +72,7 @@ enum EmployeeDocumentType {
   EMPLOYMENT
   EDUCATION
   OTHER
+  LEAVE_SUPPORTING
 }
 
 enum FaceEnrollmentStatus {
@@ -191,6 +192,7 @@ enum AttendanceExceptionType {
   STORAGE_FAILURE
   MODEL_UNAVAILABLE
   INVALID_MATCH_CONFIGURATION
+  LEAVE_ATTENDANCE_CONFLICT
 }
 
 enum AttendanceCorrectionStatus {
@@ -210,6 +212,43 @@ enum AttendanceSummaryStatus {
 enum AttendanceCalculationStatus {
   READY
   BLOCKED
+}
+
+enum LeaveApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  CANCELLATION_REQUESTED
+  CANCELLED
+}
+
+enum LeaveLedgerType {
+  OPENING_BALANCE
+  ALLOCATION
+  ACCRUAL
+  CARRY_FORWARD
+  LEAVE_CONSUMED
+  LEAVE_RESTORED
+  EXPIRY
+  MANUAL_ADJUSTMENT
+  REVERSAL
+}
+
+enum LeaveAllocationPeriod {
+  CALENDAR_YEAR
+  FINANCIAL_YEAR
+  CALENDAR_MONTH
+}
+
+enum LeaveLedgerDirection {
+  CREDIT
+  DEBIT
+}
+
+enum LeaveAttendanceResolutionKind {
+  ATTENDANCE_PREVAILS
+  LEAVE_PREVAILS
 }
 
 enum EmployeeExitType {
@@ -1055,6 +1094,15 @@ model User {
   attendanceSummariesApproved     MonthlyAttendanceSummary[]      @relation("AttendanceSummaryApprover")
   attendanceSummariesLocked       MonthlyAttendanceSummary[]      @relation("AttendanceSummaryLocker")
   attendanceSummaryAudits         MonthlyAttendanceSummaryAudit[] @relation("AttendanceSummaryAuditActor")
+  leaveTypesCreated               LeaveType[]                     @relation("LeaveTypeCreator")
+  leaveTypesUpdated               LeaveType[]                     @relation("LeaveTypeUpdater")
+  leavePolicyUpdates              LeavePolicy[]                   @relation("LeavePolicyUpdater")
+  leaveApplicationsReviewed       LeaveApplication[]              @relation("LeaveApplicationReviewer")
+  leaveApplicationsSubmitted      LeaveApplication[]              @relation("LeaveApplicationSubmitter")
+  leaveApplicationHistory         LeaveApplicationHistory[]
+  leaveLedgerEntries              LeaveLedgerEntry[]
+  leaveAttendanceResolutions      LeaveAttendanceResolution[]
+  leaveConfigurationAudits        LeaveConfigurationAudit[]
   createdAt                       DateTime                        @default(now())
   updatedAt                       DateTime                        @updatedAt
 
@@ -1149,6 +1197,8 @@ model Employee {
   attendanceExceptions        AttendanceException[]
   attendanceCorrections       AttendanceCorrectionRequest[]
   attendanceSummaries         MonthlyAttendanceSummary[]
+  leaveApplications           LeaveApplication[]
+  leaveLedgerEntries          LeaveLedgerEntry[]
   documents                   EmployeeDocument[]              @relation("EmployeeDocuments")
   history                     EmployeeAssignmentHistory[]
   lifecycleEvents             EmployeeLifecycleEvent[]
@@ -1224,6 +1274,7 @@ model DailyAttendance {
   evidence                        AttendanceEvidence[]
   exceptions                      AttendanceException[]
   corrections                     AttendanceCorrectionRequest[]
+  leaveResolutions                LeaveAttendanceResolution[]
   createdAt                       DateTime                        @default(now())
   updatedAt                       DateTime                        @updatedAt
 
@@ -1295,17 +1346,19 @@ model AttendanceEvidence {
 }
 
 model AttendanceException {
-  id           String                  @id @default(cuid())
-  employeeId   String
-  employee     Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  attendanceId String?
-  attendance   DailyAttendance?        @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
-  eventId      String?
-  event        AttendanceEvent?        @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  type         AttendanceExceptionType
-  message      String
-  resolvedAt   DateTime?
-  createdAt    DateTime                @default(now())
+  id                 String                  @id @default(cuid())
+  employeeId         String
+  employee           Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attendanceId       String?
+  attendance         DailyAttendance?        @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+  eventId            String?
+  event              AttendanceEvent?        @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  leaveApplicationId String?
+  leaveApplication   LeaveApplication?       @relation(fields: [leaveApplicationId], references: [id], onDelete: Restrict)
+  type               AttendanceExceptionType
+  message            String
+  resolvedAt         DateTime?
+  createdAt          DateTime                @default(now())
 
   @@unique([attendanceId, type])
   @@index([employeeId, createdAt])
@@ -1550,6 +1603,7 @@ model EmployeeDocument {
   employee               Employee                @relation("EmployeeDocuments", fields: [employeeId], references: [id], onDelete: Restrict)
   profileFor             Employee?               @relation("EmployeeProfilePhoto")
   faceCalibrationSamples FaceCalibrationSample[]
+  leaveApplication       LeaveApplication?       @relation("LeaveSupportingDocument")
   type                   EmployeeDocumentType    @default(OTHER)
   fileName               String
   mimeType               String
@@ -1560,6 +1614,178 @@ model EmployeeDocument {
   createdAt              DateTime                @default(now())
 
   @@index([employeeId, type])
+}
+
+model LeaveType {
+  id                        String             @id @default(cuid())
+  name                      String
+  code                      String             @unique
+  description               String?
+  isPaid                    Boolean
+  requiresBalance           Boolean            @default(true)
+  allowsHalfDay             Boolean            @default(false)
+  requiresDocument          Boolean            @default(false)
+  minimumNoticeDays         Int?
+  maximumConsecutiveDays    Int?
+  defaultAllocation         Decimal?           @db.Decimal(8, 2)
+  carryForwardLimit         Decimal?           @db.Decimal(8, 2)
+  expiryMonths              Int?
+  applicableEmploymentTypes EmploymentType[]   @default([])
+  isActive                  Boolean            @default(true)
+  createdById               String             @db.Uuid
+  createdBy                 User               @relation("LeaveTypeCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById               String?            @db.Uuid
+  updatedBy                 User?              @relation("LeaveTypeUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  applications              LeaveApplication[]
+  ledgerEntries             LeaveLedgerEntry[]
+  createdAt                 DateTime           @default(now())
+  updatedAt                 DateTime           @updatedAt
+
+  @@index([isActive, name])
+}
+
+model LeavePolicy {
+  id                        String                 @id @default("default")
+  allocationPeriod          LeaveAllocationPeriod?
+  allowBackdated            Boolean?
+  allowAdvanceLeave         Boolean?
+  allowNegativeBalance      Boolean?
+  pendingReservesBalance    Boolean?
+  includeWeeklyOffs         Boolean?
+  includePublicHolidays     Boolean?
+  allowComplementaryHalfDay Boolean?
+  probationEligible         Boolean?
+  minimumServiceDays        Int?
+  minimumNoticeDays         Int?
+  maximumConsecutiveDays    Int?
+  updatedById               String                 @db.Uuid
+  updatedBy                 User                   @relation("LeavePolicyUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  updatedAt                 DateTime               @updatedAt
+}
+
+model LeaveConfigurationAudit {
+  id               String   @id @default(cuid())
+  actorId          String   @db.Uuid
+  actor            User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  entityType       String
+  entityId         String
+  action           String
+  previousSnapshot Json?
+  nextSnapshot     Json?
+  reason           String?
+  createdAt        DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model LeaveApplication {
+  id                       String                      @id @default(cuid())
+  employeeId               String
+  employee                 Employee                    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveTypeId              String
+  leaveType                LeaveType                   @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  status                   LeaveApplicationStatus      @default(PENDING)
+  submissionKey            String?                     @unique
+  startDate                DateTime                    @db.Date
+  endDate                  DateTime                    @db.Date
+  halfDayDate              DateTime?                   @db.Date
+  halfDaySession           String?
+  requestedDays            Decimal                     @db.Decimal(8, 2)
+  requestedContributions   Json
+  approvedDays             Decimal?                    @db.Decimal(8, 2)
+  reason                   String
+  supportingDocumentId     String?                     @unique
+  supportingDocument       EmployeeDocument?           @relation("LeaveSupportingDocument", fields: [supportingDocumentId], references: [id], onDelete: Restrict)
+  policySnapshot           Json?
+  approvedContributions    Json?
+  approvedIsPaid           Boolean?
+  submittedById            String                      @db.Uuid
+  submittedBy              User                        @relation("LeaveApplicationSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  reviewedById             String?                     @db.Uuid
+  reviewedBy               User?                       @relation("LeaveApplicationReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt               DateTime?
+  rejectionReason          String?
+  cancellationReason       String?
+  cancellationRequestedAt  DateTime?
+  cancellationReviewedById String?                     @db.Uuid
+  cancellationReviewedAt   DateTime?
+  cancellationDecision     String?
+  histories                LeaveApplicationHistory[]
+  ledgerEntries            LeaveLedgerEntry[]
+  attendanceExceptions     AttendanceException[]
+  attendanceResolutions    LeaveAttendanceResolution[]
+  createdAt                DateTime                    @default(now())
+  updatedAt                DateTime                    @updatedAt
+
+  @@index([employeeId, startDate, endDate])
+  @@index([status, startDate, endDate])
+  @@index([leaveTypeId, status])
+  @@index([submittedById, createdAt])
+}
+
+model LeaveApplicationHistory {
+  id            String                  @id @default(cuid())
+  applicationId String
+  application   LeaveApplication        @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  actorId       String?                 @db.Uuid
+  actor         User?                   @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  fromStatus    LeaveApplicationStatus?
+  toStatus      LeaveApplicationStatus
+  action        String
+  reason        String?
+  details       Json?
+  createdAt     DateTime                @default(now())
+
+  @@index([applicationId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model LeaveLedgerEntry {
+  id               String               @id @default(cuid())
+  employeeId       String
+  employee         Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveTypeId      String
+  leaveType        LeaveType            @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  allocationPeriod DateTime             @db.Date
+  type             LeaveLedgerType
+  direction        LeaveLedgerDirection
+  amount           Decimal              @db.Decimal(8, 2)
+  balanceBefore    Decimal              @db.Decimal(8, 2)
+  balanceAfter     Decimal              @db.Decimal(8, 2)
+  applicationId    String?
+  application      LeaveApplication?    @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  reversalOfId     String?              @unique
+  reversalOf       LeaveLedgerEntry?    @relation("LeaveLedgerReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal         LeaveLedgerEntry?    @relation("LeaveLedgerReversal")
+  effectiveDate    DateTime             @db.Date
+  reason           String
+  idempotencyKey   String               @unique
+  performedById    String               @db.Uuid
+  performedBy      User                 @relation(fields: [performedById], references: [id], onDelete: Restrict)
+  createdAt        DateTime             @default(now())
+
+  @@index([employeeId, leaveTypeId, allocationPeriod, createdAt])
+  @@index([applicationId, type])
+  @@index([effectiveDate, type])
+}
+
+model LeaveAttendanceResolution {
+  id            String                        @id @default(cuid())
+  applicationId String
+  application   LeaveApplication              @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  attendanceId  String
+  attendance    DailyAttendance               @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+  date          DateTime                      @db.Date
+  resolution    LeaveAttendanceResolutionKind
+  reason        String
+  reviewedById  String                        @db.Uuid
+  reviewedBy    User                          @relation(fields: [reviewedById], references: [id], onDelete: Restrict)
+  createdAt     DateTime                      @default(now())
+
+  @@unique([applicationId, date])
+  @@index([attendanceId, date])
+  @@index([reviewedById, createdAt])
 }
 
 model EmployeeAssignmentHistory {
