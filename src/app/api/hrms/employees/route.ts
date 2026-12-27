@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
       const employeeCode = formatEmployeeCode(sequence.next_id);
       if (body.departmentId && !await tx.department.findFirst({ where: { id: body.departmentId, isActive: true }, select: { id: true } })) throw new Error("Choose an active department.");
       if (body.designationId && !await tx.designation.findFirst({ where: { id: body.designationId, isActive: true }, select: { id: true } })) throw new Error("Choose an active designation.");
-      const shift = await tx.shift.findFirst({ where: { id: body.shiftId, isActive: true }, select: { id: true, name: true, code: true } });
+      const shift = await tx.shift.findFirst({ where: { id: body.shiftId, isActive: true }, select: { id: true, name: true, code: true, startTime: true, endTime: true, gracePeriodMinutes: true } });
       if (!shift) throw new Error("Choose an active shift.");
       let linkedUserId: string | null = null;
       if (accountMode === "link") {
@@ -69,6 +69,7 @@ export async function POST(request: NextRequest) {
       }
       if (body.reportingManagerId && !await tx.employee.findFirst({ where: { id: body.reportingManagerId, status: "ACTIVE", archivedAt: null }, select: { id: true } })) throw new Error("Choose an active reporting manager.");
       const employee = await tx.employee.create({ data: { employeeCode, firstName, lastName, joiningDate, employmentType: body.employmentType, gender: body.gender || null, departmentId: body.departmentId || null, designationId: body.designationId || null, reportingManagerId: body.reportingManagerId || null, userId: linkedUserId, shiftId: shift.id, shiftAssignment: shift.name, weeklyOffDay: body.weeklyOffDay, weeklyOff: body.weeklyOffDay, ...values, createdById: auth.id, onboarding: { create: { status: "DRAFT" } } }, include: { department: true, designation: true, reportingManager: true, shift: true, onboarding: true } });
+      await tx.employeeAssignmentHistory.create({ data: { employeeId: employee.id, changeType: "ASSIGNMENT", previousShift: null, newShift: shift.name, newShiftId: shift.id, newShiftStartTime: shift.startTime, newShiftEndTime: shift.endTime, newShiftGraceMinutes: shift.gracePeriodMinutes, previousWeeklyOffDay: null, newWeeklyOffDay: body.weeklyOffDay, effectiveDate: joiningDate, reason: "Initial employment schedule", changedById: auth.id } });
       await tx.employeeLifecycleEvent.create({ data: { employeeId: employee.id, actorId: auth.id, action: "EMPLOYEE_CREATED", details: { employeeCode, loginConfigured: Boolean(linkedUserId), role: loginRole ?? undefined } } });
       return employee;
     });

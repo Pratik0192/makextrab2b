@@ -52,6 +52,7 @@ export default function FaceEnrollmentWizard({
   const lightCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const capturedRef = useRef<Capture | null>(null);
   const [items, setItems] = useState<Enrollment[]>([]);
+  const [statusLoaded, setStatusLoaded] = useState(false);
   const [manualReviewEnabled, setManualReviewEnabled] = useState(false);
   const [retentionDays, setRetentionDays] = useState(30);
   const [phase, setPhase] = useState<"idle" | "camera" | "preview" | "consent">(
@@ -92,7 +93,9 @@ export default function FaceEnrollmentWizard({
       const status = (error as { response?: { status?: number } }).response
         ?.status;
       if (status === 404 || status === 409) setBlockReason(text);
-      else toast.error(text);
+      else { setBlockReason(text); toast.error(text); }
+    } finally {
+      setStatusLoaded(true);
     }
   }, []);
 
@@ -493,6 +496,9 @@ export default function FaceEnrollmentWizard({
   const canStart =
     !latest ||
     ["REJECTED", "REVOKED", "RE_ENROLLMENT_REQUIRED"].includes(latest.status);
+
+  if (!statusLoaded) return <section aria-live="polite" className="rounded-xl border bg-white p-5 text-sm text-slate-500">Checking face enrollment status…</section>;
+  if (latest?.status === "APPROVED" && !latest.reenrollmentRequestedAt) return null;
 
   return (
     <section className="space-y-4 rounded-xl border bg-white p-5 shadow-sm">
