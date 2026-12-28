@@ -12,17 +12,15 @@ The current codebase has no leave model or approved leave source. It also had no
 
 The following settings must be confirmed by the company before summaries can become ready:
 
-- `HRMS_SALARY_DIVISOR`: the proposed 26-day divisor is intentionally not enabled automatically.
 - `HRMS_PAYABLE_WORKING_MINUTES`: the proposed 540 minutes must be explicitly confirmed.
 - `HRMS_BREAK_MINUTES`: minutes removed from gross worked duration.
 - `HRMS_LATE_CHARGE_POLICY` and `HRMS_EARLY_DEPARTURE_CHARGE_POLICY`: `NONE`, `AFTER_GRACE_EXCESS`, or `AFTER_GRACE_FULL`.
 - `HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED`: whether early departure deductions apply at all.
 - `HRMS_HALF_DAY_MINIMUM_MINUTES` and `HRMS_FULL_DAY_MINIMUM_MINUTES`: paid-day classification boundaries.
 - `HRMS_OVERTIME_THRESHOLD_MINUTES` and `HRMS_OVERTIME_REQUIRES_APPROVAL`: potential overtime threshold and approval policy. Chapter 7 never automatically marks overtime approved or payable.
-- `HRMS_WEEKLY_OFF_PAID`: whether weekly offs contribute a paid day.
 - `HRMS_PUBLIC_HOLIDAYS_JSON` and `HRMS_PUBLIC_HOLIDAY_PAID`: public holiday dates and pay treatment. Use an explicit JSON array such as `[]` to configure an empty calendar.
 
-Missing or invalid settings block approval. The 26 divisor and 540-minute day remain proposed values, not finalized policy. Break deduction currently applies once per completed attendance day. Minute durations are floored to whole elapsed minutes. Monetary calculations use integer fixed precision at eight decimal places and are displayed to two decimal places.
+The salary divisor is calculated for the selected month and employee from total calendar days minus the employee's applicable weekly-off dates. Effective-dated assignments are used within employment; for dates outside employment, the nearest verified employment-period assignment is extended as a full-month reference. A schedule gap during employment blocks calculation. Legacy `HRMS_SALARY_DIVISOR` and `HRMS_WEEKLY_OFF_PAID` variables are ignored. Weekly offs always contribute zero payable and unpaid days. Missing or invalid remaining settings block approval. Break deduction currently applies once per completed attendance day. Minute durations are floored to whole elapsed minutes. Monetary calculations use integer fixed precision at eight decimal places and are displayed to two decimal places.
 
 ## Calculations
 
@@ -31,10 +29,10 @@ Missing or invalid settings block approval. The 26 divisor and 540-minute day re
 - Actual early departure minutes: `max(0, scheduled shift end − check-out)`; missing check-out never becomes an early departure.
 - Gross worked minutes: valid check-out minus check-in. Net worked minutes subtract the configured break duration.
 - Potential overtime uses net worked minutes, configured payable working minutes, and configured threshold. Approved overtime remains zero until an approval workflow exists.
-- Paid days use configured full/half-day thresholds. Absence/unpaid/half-day salary reductions are informational and already represented through paid days; only non-overlapping configured late/early time deductions affect the separate attendance impact.
-- Estimated earned fixed salary: `(monthly fixed salary ÷ divisor) × paid days`. Estimates are not payroll or net salary.
+- Paid days use configured full/half-day thresholds. Weekly offs are not scheduled working days and contribute zero payable days. Absence/unpaid/half-day salary reductions are informational and already represented through paid days; only non-overlapping configured late/early time deductions affect the separate attendance impact.
+- Estimated earned fixed salary: `(monthly fixed salary ÷ dynamic full-month working-day divisor) × payable days`. Estimates are not payroll or net salary.
 
-For the proposed example, `21000 / (26 × 540) × 10` gives an unrounded late deduction of approximately ₹14.95726495, displayed as ₹14.96. The proposed values are used in unit tests, not silently activated in the deployment configuration.
+For a December 2026 employee with Sunday weekly offs, the divisor is `31 − 4 = 27`. With ₹21,000 monthly salary and a 540-minute payable shift, ten chargeable late minutes cost approximately `21000 / (27 × 540) × 10 = ₹14.40329218`, displayed as ₹14.40. Full-month payable attendance earns the configured monthly fixed salary exactly before additional deductions.
 
 ## Summary workflow and routes
 

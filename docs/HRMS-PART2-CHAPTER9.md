@@ -4,7 +4,7 @@
 
 Chapter 9 adds monthly payroll preparation and preliminary Super Admin review. It does not finalize payroll, record payments, reconcile transfers, or generate payslips.
 
-- Salary uses the existing server-only `HRMS_FIXED_MONTHLY_SALARY` setting and the Chapter 7 attendance salary divisor. `.env.example` already documents the proposed `21000` salary and attendance variables. The browser cannot submit an authoritative salary.
+- Salary uses the existing server-only `HRMS_FIXED_MONTHLY_SALARY` setting and the per-employee, per-month divisor captured by the Chapter 7 attendance summary. The divisor is calendar days minus effective weekly-off dates; the browser cannot submit an authoritative salary.
 - Payroll uses Chapter 7 monthly attendance summaries. It does not recalculate check-in/out timestamps or leave. Chapter 8 approved leave is already in the summary paid-day values; unpaid absence and half-day effects are not deducted a second time.
 - Payroll preview records employee and attendance snapshots. Calculation/recalculation updates the same employee record and appends history. Approval requires each employee to have a current, ready, approved and locked attendance summary, no pending attendance/leave issue, consistent configuration and no blocking calculation exception.
 - Current month can be prepared and previewed but cannot be reviewed/approved as complete. Future months cannot be prepared.
@@ -17,7 +17,7 @@ Review `prisma/migrations/20261223120000_hrms_payroll_preparation/migration.sql`
 
 ## Workflow
 
-1. Configure the server environment, including `HRMS_FIXED_MONTHLY_SALARY` and the Chapter 7 attendance settings. No employee salary overrides are supported.
+1. Configure the server environment, including `HRMS_FIXED_MONTHLY_SALARY` and the remaining Chapter 7 attendance settings. No fixed divisor or paid-weekly-off environment value is used for new calculations, and no employee salary overrides are supported.
 2. Ensure the relevant attendance summaries are calculated, reviewed, approved and locked in Admin → HRMS → Attendance.
 3. Open Admin → Payroll, select a past payroll month, then prepare the period.
 4. Calculate/recalculate to create server-calculated employee snapshots and totals. Review blockers and warnings in each breakdown; resolve attendance, leave and configuration issues in their source modules, then recalculate.
@@ -35,7 +35,7 @@ All routes require the existing Super Admin HRMS authorization. No employee-faci
 ## Known policy/data limits
 
 - The employee lifecycle model stores joining and exit effective dates and onboarding completion events, but does not retain effective dates for every ACTIVE/INACTIVE status change. Payroll blocks currently inactive employees and flags missing onboarding timestamps; historical employment periods without records need HR review.
-- The Chapter 7 salary divisor remains the source of truth. Unconfigured/mismatched attendance settings block payroll review; this module does not choose a divisor or overtime pay rule.
+- The Chapter 7 effective-dated monthly working-day divisor remains the source of truth. A missing or ambiguous schedule blocks calculation; this module does not choose a weekly-off schedule or overtime pay rule.
 - No statutory deduction rates or applicability are assumed. No automated accrual, incentive, commission, overtime compensation, loan recovery, payment, finalization or payslip behavior is introduced.
 - Source attendance version/configuration checks surface stale payroll on read and invalidate unapproved payroll when review/approval detects a stale source. Approved snapshots remain unchanged if source data later changes.
 

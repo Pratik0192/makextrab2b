@@ -25,11 +25,11 @@ async function normalizeEvidence(file: File) {
   return image.rotate().flatten({ background: "white" }).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
 }
 
-async function recordFailure(employeeId: string, key: string | null, type: AttendanceExceptionType, eventType: AttendanceEventType, reason: string, score?: number, threshold?: number, durationMs?: number) {
+async function recordFailure(employeeId: string, key: string | null, type: AttendanceExceptionType, eventType: AttendanceEventType, reason: string, score?: number, threshold?: number, durationMs?: number, createPayrollBlockingException = true) {
   return prisma.$transaction(async (tx) => {
     const event = await tx.attendanceEvent.create({ data: { employeeId, idempotencyKey: key, eventType, details: { reason } } });
     await tx.attendanceVerificationAttempt.create({ data: { employeeId, eventId: event.id, status: type === AttendanceExceptionType.MODEL_UNAVAILABLE || type === AttendanceExceptionType.INVALID_MATCH_CONFIGURATION ? AttendanceVerificationStatus.UNAVAILABLE : AttendanceVerificationStatus.FAILED, score, threshold, reasonCode: reason, durationMs } });
-    await tx.attendanceException.create({ data: { employeeId, eventId: event.id, type, message: reason } });
+    if (createPayrollBlockingException) await tx.attendanceException.create({ data: { employeeId, eventId: event.id, type, message: reason } });
     return event;
   });
 }
@@ -74,7 +74,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     const imageCode = !faceFile ? faceValues.length ? "FACE_IMAGE_INVALID" : "FACE_IMAGE_MISSING" : faceFile.size < 16 ? "FACE_IMAGE_EMPTY" : faceFile.size > maxImage ? "FACE_IMAGE_TOO_LARGE" : !["image/jpeg", "image/png", "image/webp"].includes(faceFile.type) ? "FACE_IMAGE_TYPE_UNSUPPORTED" : null;
     const code = imageCode || "IDEMPOTENCY_KEY_INVALID";
     logAttendanceDiagnostic("ATTENDANCE_IMAGE_VALIDATION_FAILED", diagnosticContext, code, "error");
-    await recordFailure(employeeLink.id, key, AttendanceExceptionType.CAMERA_CAPTURE_FAILURE, AttendanceEventType.CAMERA_CAPTURE_FAILED, "Submit a valid face image and request identifier.").catch(() => undefined);
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.CAMERA_CAPTURE_FAILURE, AttendanceEventType.CAMERA_CAPTURE_FAILED, "Submit a valid face image and request identifier.", undefined, undefined, undefined, false).catch(() => undefined);
     return NextResponse.json({ error: faceError || "The attendance request is incomplete. Please try again." }, { status: 400, headers });
   }
   logAttendanceDiagnostic("ATTENDANCE_IMAGE_VALIDATED", diagnosticContext);
@@ -136,11 +136,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   if (lockedSummary?.status === "LOCKED") return NextResponse.json({ error: "This attendance month is locked. Contact a Super Admin before changing attendance." }, { status: 409, headers });
   if (action === "check-out" && !existing) existing = await prisma.dailyAttendance.findUnique({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: currentShiftDate } } });
   if (action === "check-in" && existing) {
-    await recordFailure(employeeLink.id, key, AttendanceExceptionType.DUPLICATE_ATTEMPT, AttendanceEventType.DUPLICATE_ATTEMPT, "DUPLICATE_CHECK_IN").catch(() => undefined);
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.DUPLICATE_ATTEMPT, AttendanceEventType.DUPLICATE_ATTEMPT, "DUPLICATE_CHECK_IN", undefined, undefined, undefined, false).catch(() => undefined);
     return NextResponse.json({ error: "You already have a check-in for today." }, { status: 409, headers });
   }
   if (action === "check-out" && (!existing?.checkInAt || existing.checkOutAt)) {
-    await recordFailure(employeeLink.id, key, existing?.checkOutAt ? AttendanceExceptionType.DUPLICATE_ATTEMPT : AttendanceExceptionType.INVALID_ATTENDANCE_SEQUENCE, AttendanceEventType.ATTENDANCE_EXCEPTION, existing?.checkOutAt ? "DUPLICATE_CHECK_OUT" : "CHECK_OUT_WITHOUT_CHECK_IN").catch(() => undefined);
+    await recordFailure(employeeLink.id, key, existing?.checkOutAt ? AttendanceExceptionType.DUPLICATE_ATTEMPT : AttendanceExceptionType.INVALID_ATTENDANCE_SEQUENCE, AttendanceEventType.ATTENDANCE_EXCEPTION, existing?.checkOutAt ? "DUPLICATE_CHECK_OUT" : "CHECK_OUT_WITHOUT_CHECK_IN", undefined, undefined, undefined, !existing?.checkOutAt).catch(() => undefined);
     return NextResponse.json({ error: existing?.checkOutAt ? "You already checked out today." : "A successful check-in is required before check-out." }, { status: 409, headers });
   }
 
@@ -166,7 +166,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     const referenceIssue = reason.startsWith("REFERENCE_") && !reason.endsWith("MODEL_UNAVAILABLE") && !reason.endsWith("INFERENCE_FAILED");
     const modelIssue = reason.includes("MODEL_UNAVAILABLE") || reason.includes("INFERENCE_FAILED") || reason === "UNEXPECTED_SFACE_OUTPUT" || reason === "RECOGNITION_PIPELINE_FAILED";
     const type = modelIssue ? AttendanceExceptionType.MODEL_UNAVAILABLE : referenceIssue ? AttendanceExceptionType.INVALID_PROFILE_PHOTO : AttendanceExceptionType.CAMERA_CAPTURE_FAILURE;
-    await recordFailure(employeeLink.id, key, type, AttendanceEventType.ATTENDANCE_EXCEPTION, reason, undefined, threshold).catch(() => undefined);
+    await recordFailure(employeeLink.id, key, type, AttendanceEventType.ATTENDANCE_EXCEPTION, reason, undefined, threshold, undefined, type !== AttendanceExceptionType.CAMERA_CAPTURE_FAILURE).catch(() => undefined);
     const imageError = reason.includes("IMAGE_");
     const noFace = reason.includes("FACE_NOT_FOUND");
     const multipleFaces = reason.includes("MULTIPLE_FACES");
@@ -176,7 +176,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   const passed = Number.isFinite(score) && score >= threshold;
   if (!passed) {
     logAttendanceDiagnostic("ATTENDANCE_FACE_MISMATCH", diagnosticContext, "FACE_MISMATCH", "error");
-    await recordFailure(employeeLink.id, key, AttendanceExceptionType.FACE_VERIFICATION_FAILURE, AttendanceEventType.FACE_VERIFICATION_FAILED, "FACE_MISMATCH", score, threshold, durationMs).catch(() => undefined);
+    await recordFailure(employeeLink.id, key, AttendanceExceptionType.FACE_VERIFICATION_FAILURE, AttendanceEventType.FACE_VERIFICATION_FAILED, "FACE_MISMATCH", score, threshold, durationMs, false).catch(() => undefined);
     return NextResponse.json({ error: "Face verification did not match. Please try again with clear lighting." }, { status: 422, headers });
   }
 

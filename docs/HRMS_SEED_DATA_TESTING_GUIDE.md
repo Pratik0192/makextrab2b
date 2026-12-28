@@ -16,7 +16,6 @@ Set these environment values in the process environment or a local, uncommitted 
 | `HRMS_SEED_ALLOWED_DATABASE` | Exact database name returned by PostgreSQL; explicit authorization guard |
 | `HRMS_SEED_TEST_PASSWORD` | Development-only password, at least 12 characters |
 | `HRMS_FIXED_MONTHLY_SALARY` | Positive configured monthly fixed salary |
-| `HRMS_SALARY_DIVISOR` | Positive integer |
 | `HRMS_PAYABLE_WORKING_MINUTES` | Positive integer |
 | `HRMS_BREAK_MINUTES` | Non-negative integer |
 | `HRMS_LATE_CHARGE_POLICY` | `NONE`, `AFTER_GRACE_EXCESS`, or `AFTER_GRACE_FULL` |
@@ -25,10 +24,10 @@ Set these environment values in the process environment or a local, uncommitted 
 | `HRMS_HALF_DAY_MINIMUM_MINUTES`, `HRMS_FULL_DAY_MINIMUM_MINUTES` | Positive integers; full-day threshold must be at least half-day threshold |
 | `HRMS_OVERTIME_THRESHOLD_MINUTES` | Non-negative integer; only potential overtime is reported |
 | `HRMS_OVERTIME_REQUIRES_APPROVAL` | `true` or `false` |
-| `HRMS_WEEKLY_OFF_PAID`, `HRMS_PUBLIC_HOLIDAY_PAID` | `true` or `false` |
+| `HRMS_PUBLIC_HOLIDAY_PAID` | `true` or `false` |
 | `HRMS_PUBLIC_HOLIDAYS_JSON` | JSON array of `YYYY-MM-DD` dates; use `[]` if none |
 
-The seed assigns Sunday as the four test employees’ weekly off; it does not change the existing organization policy. Their assigned active shift is the first active shift returned by the database. Review that shift before running. Holiday dates are read from the configured JSON. Missing required policy configuration blocks execution; configure it through the approved environment process, not this script.
+The seed assigns Sunday as the four test employees’ weekly off; it does not change the existing organization policy. Their assigned active shift is the first active shift returned by the database. Review that shift before running. Holiday dates are read from the configured JSON. New attendance and payroll calculations derive the full-month salary divisor from each employee’s effective-dated weekly-off schedule. Legacy `HRMS_SALARY_DIVISOR` and `HRMS_WEEKLY_OFF_PAID` values are ignored and are not seed prerequisites. Weekly offs contribute zero payable days. Missing required policy configuration blocks execution; configure it through the approved environment process, not this script.
 
 ## Commands
 
@@ -101,7 +100,8 @@ Expected per-employee starting scenario (actual daily classifications depend on 
 No fixed numeric payable-day or net salary is asserted here because the active shift, holiday calendar and payroll environment values are deployment-specific. Reconcile in the UI using the existing engine:
 
 ```text
-earned fixed salary = configured monthly fixed salary ÷ configured salary divisor × calculated paid days
+monthly working-day divisor = total calendar days − effective weekly-off dates
+earned fixed salary = configured monthly fixed salary ÷ monthly working-day divisor × calculated paid days
 net salary = earned fixed salary + authorized earnings − attendance deductions − authorized deductions
 ```
 

@@ -8,7 +8,7 @@ const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
 const monthKey = `${year}-${String(month).padStart(2, "0")}`;
 const tag = `HRMS-SEED-${monthKey}`;
 const prisma = new PrismaClient();
-const required = ["HRMS_FIXED_MONTHLY_SALARY", "HRMS_SALARY_DIVISOR", "HRMS_PAYABLE_WORKING_MINUTES", "HRMS_BREAK_MINUTES", "HRMS_LATE_CHARGE_POLICY", "HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED", "HRMS_EARLY_DEPARTURE_CHARGE_POLICY", "HRMS_HALF_DAY_MINIMUM_MINUTES", "HRMS_FULL_DAY_MINIMUM_MINUTES", "HRMS_OVERTIME_THRESHOLD_MINUTES", "HRMS_OVERTIME_REQUIRES_APPROVAL", "HRMS_WEEKLY_OFF_PAID", "HRMS_PUBLIC_HOLIDAYS_JSON", "HRMS_PUBLIC_HOLIDAY_PAID"];
+const required = ["HRMS_FIXED_MONTHLY_SALARY", "HRMS_PAYABLE_WORKING_MINUTES", "HRMS_BREAK_MINUTES", "HRMS_LATE_CHARGE_POLICY", "HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED", "HRMS_EARLY_DEPARTURE_CHARGE_POLICY", "HRMS_HALF_DAY_MINIMUM_MINUTES", "HRMS_FULL_DAY_MINIMUM_MINUTES", "HRMS_OVERTIME_THRESHOLD_MINUTES", "HRMS_OVERTIME_REQUIRES_APPROVAL", "HRMS_PUBLIC_HOLIDAYS_JSON", "HRMS_PUBLIC_HOLIDAY_PAID"];
 const missing = required.filter((key) => !process.env[key]?.trim());
 if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000) throw new Error("Use --month=1..12 and --year=YYYY.");
 if (missing.length) throw new Error(`Preflight blocked; configure these existing policy variables first: ${missing.join(", ")}`);
@@ -18,9 +18,9 @@ if (!dryRun && args.confirm !== "HRMS_SEED_NON_PRODUCTION") throw new Error("Wri
 const integer = (key) => { const n = Number(process.env[key]); if (!Number.isSafeInteger(n) || n < 0) throw new Error(`${key} must be a valid non-negative integer.`); return n; };
 const salary = Number(process.env.HRMS_FIXED_MONTHLY_SALARY);
 if (!Number.isFinite(salary) || salary <= 0) throw new Error("HRMS_FIXED_MONTHLY_SALARY must be a positive number.");
-const divisor = integer("HRMS_SALARY_DIVISOR"), payable = integer("HRMS_PAYABLE_WORKING_MINUTES"), breakMinutes = integer("HRMS_BREAK_MINUTES");
+const payable = integer("HRMS_PAYABLE_WORKING_MINUTES"), breakMinutes = integer("HRMS_BREAK_MINUTES");
 const halfMin = integer("HRMS_HALF_DAY_MINIMUM_MINUTES"), fullMin = integer("HRMS_FULL_DAY_MINIMUM_MINUTES");
-if (!divisor || !payable || !halfMin || fullMin < halfMin) throw new Error("Salary divisor, payable minutes, and valid half/full-day thresholds are required.");
+if (!payable || !halfMin || fullMin < halfMin) throw new Error("Payable minutes and valid half/full-day thresholds are required.");
 if (!["NONE", "AFTER_GRACE_EXCESS", "AFTER_GRACE_FULL"].includes(process.env.HRMS_LATE_CHARGE_POLICY) || !["NONE", "AFTER_GRACE_EXCESS", "AFTER_GRACE_FULL"].includes(process.env.HRMS_EARLY_DEPARTURE_CHARGE_POLICY)) throw new Error("Late and early departure policies must be NONE, AFTER_GRACE_EXCESS, or AFTER_GRACE_FULL.");
 function india(date, time) { const [h, m] = time.split(":").map(Number); return new Date(Date.UTC(year, month - 1, date, h, m) - 330 * 60000); }
 function weekday(d) { return ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][new Date(Date.UTC(year, month - 1, d)).getUTCDay()]; }

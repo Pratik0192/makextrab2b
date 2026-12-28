@@ -1,6 +1,7 @@
 import { AttendanceSummaryStatus, EmployeeStatus, PayrollPreparationStatus, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { calculatePayrollItem, currentPayrollConfiguration, payrollJsonObject, payrollMonth, stablePayrollJson } from "@/lib/hrms/payroll";
+import { attendanceConfigurationMatchesSnapshot } from "@/lib/hrms/attendance-calculation";
 import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
 
 const dayKey = (value: Date) => value.toISOString().slice(0, 10);
@@ -131,7 +132,7 @@ export async function validatePayrollSources(tx: Prisma.TransactionClient, prepa
       const summary = await tx.monthlyAttendanceSummary.findUnique({ where: { id: item.sourceAttendanceSummaryId }, select: { version: true, status: true, calculationStatus: true, approvedAt: true, configurationSnapshot: true } });
       if (!summary || summary.version !== item.sourceAttendanceVersion) blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: source attendance summary is stale.`);
       else if (summary.status !== AttendanceSummaryStatus.LOCKED || summary.approvedAt === null || summary.calculationStatus !== "READY") blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: source attendance is not approved and locked.`);
-      else if (stablePayrollJson(summary.configurationSnapshot) !== stablePayrollJson(currentConfig)) blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: attendance configuration changed.`);
+      else if (!attendanceConfigurationMatchesSnapshot(summary.configurationSnapshot, currentConfig)) blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: attendance configuration changed.`);
     } else blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: source attendance summary is missing.`);
   }
   if (!preparation.items.length) blockers.push("No eligible employee payroll items exist.");

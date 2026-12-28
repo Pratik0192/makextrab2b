@@ -2,7 +2,7 @@ import { AttendanceCalculationStatus, AttendanceSummaryStatus, Prisma } from "@/
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
-import { getAttendanceCalculationConfig, summaryTransitionError } from "@/lib/hrms/attendance-calculation";
+import { attendanceConfigurationMatchesSnapshot, getAttendanceCalculationConfig, summaryTransitionError } from "@/lib/hrms/attendance-calculation";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" };
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       if (action !== "reopen") {
         let activeConfiguration;
         try { activeConfiguration = getAttendanceCalculationConfig(); } catch { throw new Error("CONFIG_INVALID"); }
-        if (JSON.stringify(current.configurationSnapshot) !== JSON.stringify(activeConfiguration)) throw new Error("CONFIG_CHANGED");
+        if (!attendanceConfigurationMatchesSnapshot(current.configurationSnapshot, activeConfiguration)) throw new Error("CONFIG_CHANGED");
       }
       const transitionError = summaryTransitionError(current.status, current.calculationStatus, action);
       if (transitionError) throw new Error(transitionError);

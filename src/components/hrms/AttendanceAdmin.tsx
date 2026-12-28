@@ -20,6 +20,7 @@ type Row = {
     checkOutAt: string | null;
     lateMinutes: number;
     status: string;
+    weeklyOffOutcome: "ACCIDENTAL_NO_WORK" | "ACTUAL_WORK" | null;
     attempts: {
       status: string;
       score: number | null;
@@ -101,7 +102,8 @@ export default function AttendanceAdmin() {
     [loading, setLoading] = useState(false),
     [month, setMonth] = useState(monthNow()),
     [monthData, setMonthData] = useState<MonthData | null>(null),
-    [monthLoading, setMonthLoading] = useState(false);
+    [monthLoading, setMonthLoading] = useState(false),
+    [weeklyOffOutcomeBusyId, setWeeklyOffOutcomeBusyId] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -229,6 +231,30 @@ export default function AttendanceAdmin() {
       );
     }
   }
+  async function recordWeeklyOffOutcome(id: string, outcome: "ACCIDENTAL_NO_WORK" | "ACTUAL_WORK" | "REOPEN_REVIEW") {
+    const reason = window.prompt("Required Super Admin reason for this weekly-off attendance outcome:");
+    if (reason === null) return;
+    if (!reason.trim()) { toast.error("A reason is required."); return; }
+    const confirmation = outcome === "ACCIDENTAL_NO_WORK"
+      ? "Confirm that no work occurred. The original attendance record and verification evidence will be preserved, and the day will be calculated as a weekly off. Continue?"
+      : outcome === "ACTUAL_WORK"
+        ? "Confirm that work occurred. The date will remain blocked until an approved weekly-off work and compensation policy exists. Continue?"
+        : "Reopen this weekly-off outcome for review? The day will be blocked again. Continue?";
+    if (!window.confirm(confirmation)) return;
+    setWeeklyOffOutcomeBusyId(id);
+    try {
+      await api.post(`/api/hrms/attendance/${id}/weekly-off-outcome`, { outcome, reason: reason.trim() });
+      toast.success(outcome === "ACCIDENTAL_NO_WORK" ? "Accidental weekly-off attendance recorded. Recalculate the affected summary." : outcome === "ACTUAL_WORK" ? "Weekly-off work recorded. The summary remains blocked pending an approved policy." : "Weekly-off outcome reopened. Recalculate the affected summary.");
+      await load();
+      window.dispatchEvent(new Event("hrms-attendance-summary-refresh"));
+    } catch (error) {
+      const e = error as { response?: { data?: { error?: string | { message?: string } } } };
+      const value = e.response?.data?.error;
+      toast.error(typeof value === "string" ? value : value?.message || "Could not record the weekly-off attendance outcome.");
+    } finally {
+      setWeeklyOffOutcomeBusyId(null);
+    }
+  }
   const labels: Record<string, string> = {
     active: "Active employees",
     expectedWorkdays: "Expected workdays",
@@ -317,6 +343,7 @@ export default function AttendanceAdmin() {
                       "Late",
                       "Verification",
                       "Private evidence",
+                      "Weekly-off outcome",
                     ].map((x) => (
                       <th key={x} className="px-3 py-2 font-medium">
                         {x}
@@ -335,16 +362,17 @@ export default function AttendanceAdmin() {
                         </span>
                       </td>
                       <td className="px-3 py-3">
-                        {row.attendance
-                          ? row.attendance.status
-                          : row.isWeeklyOff
-                            ? "Weekly off"
-                            : "Absent"}
-                        {row.attendance?.checkInAt &&
-                        !row.attendance.checkOutAt &&
-                        date !== day()
-                          ? " · Missing check-out"
-                          : ""}
+                        {row.isWeeklyOff && row.attendance?.weeklyOffOutcome === "ACCIDENTAL_NO_WORK" ? (
+                          <>
+                            <span className="font-medium">WEEKLY_OFF</span>
+                            <span className="block text-xs text-slate-500">Original record retained: {row.attendance.status}</span>
+                          </>
+                        ) : (
+                          <>
+                            {row.attendance ? row.attendance.status : row.isWeeklyOff ? "Weekly off" : "Absent"}
+                            {row.attendance?.checkInAt && !row.attendance.checkOutAt && date !== day() ? " · Missing check-out" : ""}
+                          </>
+                        )}
                       </td>
                       <td className="px-3 py-3">
                         {displayTime(row.attendance?.checkInAt || null)}
@@ -372,6 +400,21 @@ export default function AttendanceAdmin() {
                             {item.type.replaceAll("_", " ")}
                           </a>
                         ))}
+                      </td>
+                      <td className="px-3 py-3">
+                        {row.isWeeklyOff && row.attendance ? (
+                          <div className="space-y-1">
+                            {row.attendance.weeklyOffOutcome ? <p>{row.attendance.weeklyOffOutcome === "ACCIDENTAL_NO_WORK" ? "Confirmed accidental · no work" : "Confirmed actual work · policy review required"}</p> : <p className="text-amber-800">Outcome review required</p>}
+                            {row.attendance.weeklyOffOutcome ? (
+                              <button disabled={weeklyOffOutcomeBusyId === row.attendance.id} onClick={() => void recordWeeklyOffOutcome(row.attendance!.id, "REOPEN_REVIEW")} className="text-xs text-[#7f303a] underline disabled:opacity-50">{weeklyOffOutcomeBusyId === row.attendance.id ? "Saving…" : "Reopen outcome review"}</button>
+                            ) : (
+                              <div className="flex flex-wrap gap-2">
+                                <button disabled={weeklyOffOutcomeBusyId === row.attendance.id} onClick={() => void recordWeeklyOffOutcome(row.attendance!.id, "ACCIDENTAL_NO_WORK")} className="text-xs text-[#7f303a] underline disabled:opacity-50">{weeklyOffOutcomeBusyId === row.attendance.id ? "Saving…" : "Confirm accidental"}</button>
+                                <button disabled={weeklyOffOutcomeBusyId === row.attendance.id} onClick={() => void recordWeeklyOffOutcome(row.attendance!.id, "ACTUAL_WORK")} className="text-xs text-[#7f303a] underline disabled:opacity-50">Confirm actual work</button>
+                              </div>
+                            )}
+                          </div>
+                        ) : "—"}
                       </td>
                     </tr>
                   ))}

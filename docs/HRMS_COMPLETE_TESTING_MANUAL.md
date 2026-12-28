@@ -67,7 +67,7 @@ Do not print or paste `.env` contents. Have the environment owner confirm, witho
 | Database and session | `DATABASE_URL`, `JWT_SECRET` |
 | Private employee files | `CLOUDINARY_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_SECRET_KEY` |
 | Employee face enrollment and attendance | `HRMS_BIOMETRIC_ENCRYPTION_KEY`, `HRMS_FACE_MANUAL_REVIEW_ENABLED`, `HRMS_FACE_MATCH_THRESHOLD`, `HRMS_FACE_LIVENESS_THRESHOLD`, `HRMS_FACE_RAW_RETENTION_DAYS`, `HRMS_FACE_MODEL_DIR`, `HRMS_SFACE_COSINE_THRESHOLD` |
-| Attendance/payroll policy | `HRMS_FIXED_MONTHLY_SALARY`, `HRMS_SALARY_DIVISOR`, `HRMS_PAYABLE_WORKING_MINUTES`, `HRMS_BREAK_MINUTES`, `HRMS_LATE_CHARGE_POLICY`, `HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED`, `HRMS_EARLY_DEPARTURE_CHARGE_POLICY`, `HRMS_HALF_DAY_MINIMUM_MINUTES`, `HRMS_FULL_DAY_MINIMUM_MINUTES`, `HRMS_OVERTIME_THRESHOLD_MINUTES`, `HRMS_OVERTIME_REQUIRES_APPROVAL`, `HRMS_WEEKLY_OFF_PAID`, `HRMS_PUBLIC_HOLIDAYS_JSON`, `HRMS_PUBLIC_HOLIDAY_PAID` |
+| Attendance/payroll policy | `HRMS_FIXED_MONTHLY_SALARY`, `HRMS_PAYABLE_WORKING_MINUTES`, `HRMS_BREAK_MINUTES`, `HRMS_LATE_CHARGE_POLICY`, `HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED`, `HRMS_EARLY_DEPARTURE_CHARGE_POLICY`, `HRMS_HALF_DAY_MINIMUM_MINUTES`, `HRMS_FULL_DAY_MINIMUM_MINUTES`, `HRMS_OVERTIME_THRESHOLD_MINUTES`, `HRMS_OVERTIME_REQUIRES_APPROVAL`, `HRMS_PUBLIC_HOLIDAYS_JSON`, `HRMS_PUBLIC_HOLIDAY_PAID` |
 | Payments and PDF, where applicable | `HRMS_ALLOW_PARTIAL_PAYROLL_PAYMENTS`, `PUPPETEER_EXECUTABLE_PATH`, `PUPPETEER_NO_SANDBOX` |
 
 Values, allowed ranges, and feature availability are deployment-specific. In particular, do not set a guessed SFace threshold or substitute the separate face-enrollment threshold. If a required value/model is missing, record the case as Blocked and ask the environment owner. Treat `.env.example` as a file to review carefully; do not copy credential-like values into a real environment.
@@ -225,7 +225,7 @@ Every case below includes its ID, name, phase, module, priority, role, URL, navi
 - **Role / URL / navigation:** Super Admin; [settings](http://localhost:3000/admin/hrms/settings), [attendance](http://localhost:3000/admin/hrms/attendance), [payroll](http://localhost:3000/admin/payroll).
 - **Prerequisites / data:** Approved policy owner available. **Related:** SET-001, MON-001, PAY-002.
 - **What to test:** Missing policy does not silently produce a trusted payroll result.
-- **How to test:** 1. Record unresolved values shown by Settings. 2. Inspect attendance and payroll blockers without attempting to bypass them. 3. If a value such as salary divisor, fixed salary, paid-day rule, or statutory applicability is unknown, stop the dependent calculation/finalisation case.
+- **How to test:** 1. Record unresolved values shown by Settings. 2. Inspect attendance and payroll blockers without attempting to bypass them. 3. If fixed salary, a verified weekly-off assignment, payable-day rule, or statutory applicability is unknown, stop the dependent calculation/finalisation case. The working-day divisor is calculated from the selected month and effective schedule; it is not entered as an environment value.
 - **Expected results:** Unresolved policy is logged as Blocked; no arbitrary value is entered to force a pass.
 - **Verification:** Blocker text and owner decision reference in test notes.
 - **Execution:** [ ] Not started [ ] Passed [ ] Failed [ ] Blocked [ ] Retest required  
@@ -538,7 +538,7 @@ Every case below includes its ID, name, phase, module, priority, role, URL, navi
 #### PAY-001 — Reconcile salary policy inputs
 - **Phase / module / priority:** 10 / Payroll / Critical
 - **Role / URL / navigation:** Super Admin; [Payroll](http://localhost:3000/admin/payroll) and [Settings](http://localhost:3000/admin/hrms/settings).
-- **Prerequisites / data:** Written approval for fixed monthly salary, divisor, charge policy and applicable period. **Related:** SET-002, PAY-002.
+- **Prerequisites / data:** Written approval for fixed monthly salary, applicable attendance charge policy and period. The salary divisor is calculated for the selected month from the employee’s effective weekly-off schedule. **Related:** SET-002, PAY-002.
 - **What to test:** Payroll calculation inputs are known before preparation.
 - **How to test:** 1. Confirm environment owner’s effective configuration privately. 2. Compare it to the Payroll calculation policy and attendance source. 3. If any value is absent/ambiguous, mark dependent payroll cases Blocked; do not edit `.env`.
 - **Expected results:** Values have an owner-approved source and period; no assumed salary or statutory obligation is entered.
@@ -563,7 +563,7 @@ Every case below includes its ID, name, phase, module, priority, role, URL, navi
 - **Prerequisites / data:** PAY-002 and approved policy inputs. **Related:** PAY-004, PAY-005.
 - **What to test:** Fixed salary, paid days, attendance deductions, leave and net amount.
 - **How to test:** 1. Calculate/recalculate through the UI. 2. Open Employee A’s Breakdown. 3. Compare salary divisor, scheduled days, paid/absent/half/leave days, late/early minutes and deductions to MON-001 and policy. 4. Confirm absence reduction is not also deducted twice.
-- **Expected results:** Earned fixed salary = monthly fixed salary ÷ salary divisor × paid days; net = earned fixed + authorized earnings − attendance/authorized deductions. Overtime/incentives remain zero without an approved source. No hidden formula adjustment.
+- **Expected results:** Earned fixed salary = monthly fixed salary ÷ (calendar days − applicable weekly-off dates) × paid days; weekly offs contribute zero paid days. Net = earned fixed + authorized earnings − attendance/authorized deductions. Overtime/incentives remain zero without an approved source. No hidden formula adjustment.
 - **Verification:** Breakdown, attendance snapshot, calculation version and reconciliation in §9.
 - **Execution:** [ ] Not started [ ] Passed [ ] Failed [ ] Blocked [ ] Retest required  
   **Actual result:** ___ **Evidence:** ___ **Bug reference:** ___ **Tester remarks:** ___
@@ -894,17 +894,18 @@ Before using these examples, verify field names and mappings in `prisma/schema.p
 The implementation’s stated base is:
 
 ```text
-earned fixed salary = monthly fixed salary ÷ salary divisor × paid days
+monthly working-day divisor = total calendar days − applicable weekly-off days
+earned fixed salary = monthly fixed salary ÷ monthly working-day divisor × paid days
 net salary = earned fixed salary + authorized additional earnings
              − attendance deductions − authorized additional deductions
 ```
 
-Paid-day absence, unpaid leave, and half-day reductions are reflected in earned salary and must not be deducted a second time. Overtime/incentives remain zero unless an approved source is integrated. Confirm actual configured salary/divisor and period with the policy owner; do not use the example below as configuration.
+Paid-day absence, unpaid leave, and half-day reductions are reflected in earned salary and must not be deducted a second time. Overtime/incentives remain zero unless an approved source is integrated. Confirm the configured monthly salary and applicable period with the policy owner; verify the divisor from the calculated attendance summary rather than a fixed environment setting.
 
 Illustrative arithmetic only (values from the task example, not a production recommendation):
 
 ```text
-₹21,000 ÷ 26 × 25 paid days = ₹20,192.31 earned fixed salary
+₹21,000 ÷ 27 × 1 paid day = ₹777.78 earned fixed salary
 If the authorized late deduction is ₹14.96:
 ₹20,192.31 − ₹14.96 = ₹20,177.35 net (before other authorized items)
 The ₹807.69 reduction for one unpaid day is already represented by 25 paid days.

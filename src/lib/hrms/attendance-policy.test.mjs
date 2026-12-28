@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import axios from "axios";
 import { attendanceDateKey, getSFaceCosineThreshold, passedSFaceThreshold, isValidAttendanceFaceUpload, getAttendanceFaceUploadError, ATTENDANCE_FORM_HEADERS } from "./attendance-policy.ts";
 import { attendanceDateForShift, formatLateDuration, isWeekDay, lateMinutesAtShift, validateShiftInput } from "./schedule.ts";
+import { isDependentMissingCheckoutException, isEffectiveAttendanceRecord, weeklyOffForDate, weeklyOffOutcomeFromEvents, weeklyOffOutcomeProtectionError, WEEKLY_OFF_OUTCOME_ACTION } from "./weekly-off-attendance.ts";
 
 function kolkata(date, time) {
   return new Date(`${date}T${time}:00+05:30`);
@@ -28,6 +29,43 @@ test("overnight attendance is assigned to the scheduled shift start date", () =>
 test("all weekly off enum values validate", () => {
   for (const day of ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]) assert.equal(isWeekDay(day), true);
   assert.equal(isWeekDay("FUNDAY"), false);
+});
+
+test("weekly-off date resolution honors effective history and attendance snapshots", () => {
+  const history = [{ effectiveDate: new Date("2026-12-20T00:00:00Z"), createdAt: new Date("2026-12-20T05:00:00Z"), previousWeeklyOffDay: "SATURDAY", newWeeklyOffDay: "SUNDAY" }];
+  assert.equal(weeklyOffForDate("2026-12-13", history), "SATURDAY");
+  assert.equal(weeklyOffForDate("2026-12-20", history), "SUNDAY");
+  assert.equal(weeklyOffForDate("2026-12-13", history, "SUNDAY"), "SUNDAY");
+  assert.equal(weeklyOffForDate("2026-12-13", []), null);
+});
+
+test("the latest audited weekly-off outcome controls whether attendance is accidental", () => {
+  const event = (outcome) => ({ details: { action: WEEKLY_OFF_OUTCOME_ACTION, outcome } });
+  assert.equal(weeklyOffOutcomeFromEvents([event("ACCIDENTAL_NO_WORK")]), "ACCIDENTAL_NO_WORK");
+  assert.equal(weeklyOffOutcomeFromEvents([event("REOPEN_REVIEW"), event("ACCIDENTAL_NO_WORK")]), null);
+  assert.equal(weeklyOffOutcomeFromEvents([event("ACTUAL_WORK")]), "ACTUAL_WORK");
+});
+
+test("daily and monthly exception handling ignore only a dependent missing checkout after accidental weekly-off confirmation", () => {
+  const base = { type: "MISSING_CHECK_OUT", attendanceId: "attendance-1", attendanceDate: "2026-12-20", selectedDate: "2026-12-20", isWeeklyOff: true, outcome: "ACCIDENTAL_NO_WORK" };
+  assert.equal(isDependentMissingCheckoutException(base), true);
+  assert.equal(isDependentMissingCheckoutException({ ...base, type: "FACE_VERIFICATION_FAILURE" }), false);
+  assert.equal(isDependentMissingCheckoutException({ ...base, isWeeklyOff: false }), false);
+  assert.equal(isDependentMissingCheckoutException({ ...base, outcome: null }), false);
+  assert.equal(isDependentMissingCheckoutException({ ...base, attendanceDate: "2026-12-19" }), false);
+});
+
+test("confirmed accidental weekly-off rows are excluded from effective attendance metrics without changing the source row", () => {
+  assert.equal(isEffectiveAttendanceRecord({ isWeeklyOff: true, outcome: "ACCIDENTAL_NO_WORK" }), false);
+  assert.equal(isEffectiveAttendanceRecord({ isWeeklyOff: true, outcome: null }), true);
+  assert.equal(isEffectiveAttendanceRecord({ isWeeklyOff: false, outcome: "ACCIDENTAL_NO_WORK" }), true);
+});
+
+test("weekly-off outcomes retain locked summary, finalised payroll, and pending correction protections", () => {
+  assert.match(weeklyOffOutcomeProtectionError({ summaryStatus: "LOCKED", payrollFinalised: false, pendingCorrection: false }), /summary is locked/);
+  assert.match(weeklyOffOutcomeProtectionError({ summaryStatus: "CALCULATED", payrollFinalised: true, pendingCorrection: false }), /Payroll.*finalised/);
+  assert.match(weeklyOffOutcomeProtectionError({ summaryStatus: "CALCULATED", payrollFinalised: false, pendingCorrection: true }), /pending attendance correction/);
+  assert.equal(weeklyOffOutcomeProtectionError({ summaryStatus: "CALCULATED", payrollFinalised: false, pendingCorrection: false }), null);
 });
 
 test("shift configuration validates times, codes, and grace periods", () => {

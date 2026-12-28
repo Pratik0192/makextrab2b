@@ -46,6 +46,7 @@ type Result = {
   };
   counts: Record<string, number>;
   totals: Record<string, number>;
+  monthlyPolicy?: { policyVersion: string; selectedMonth: string; totalCalendarDays: number; weeklyOffDates: string[]; applicableWeeklyOffDays: number; salaryDivisor: number | null; eligibleWorkingDays: number; referenceRule: string };
   salary: Record<string, string | number | null>;
   days: DayResult[];
 };
@@ -84,6 +85,10 @@ const inr = (value: unknown) =>
 const errorText = (error: unknown) =>
   (error as { response?: { data?: { error?: string } } }).response?.data
     ?.error || "The attendance summary request failed.";
+const blockersFor = (item: Summary) =>
+  Array.isArray(item.blockingIssues)
+    ? item.blockingIssues.filter((issue): issue is string => typeof issue === "string")
+    : [];
 
 export default function AttendanceSummaryAdmin() {
   const [month, setMonth] = useState(monthToday());
@@ -102,6 +107,7 @@ export default function AttendanceSummaryAdmin() {
   const [pendingCorrections, setPendingCorrections] = useState(0);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [transitioning, setTransitioning] = useState<{ id: string; action: "review" | "approve" | "lock" | "reopen" } | null>(null);
   const [detail, setDetail] = useState<Summary | null>(null);
 
   const load = useCallback(async () => {
@@ -196,6 +202,15 @@ export default function AttendanceSummaryAdmin() {
     item: Summary,
     action: "review" | "approve" | "lock" | "reopen",
   ) {
+    if ((action === "review" || action === "approve") && item.calculationStatus !== "READY") {
+      const blockers = blockersFor(item);
+      toast.error(
+        blockers.length
+          ? `This summary cannot be ${action === "review" ? "reviewed" : "approved"} yet: ${blockers.join(" · ")}`
+          : "This summary has calculation blockers. Recalculate it and resolve the listed blockers before continuing.",
+      );
+      return;
+    }
     let reason: string | undefined;
     if (action === "reopen") {
       const value = window.prompt("Reason for reopening this summary:");
@@ -212,6 +227,7 @@ export default function AttendanceSummaryAdmin() {
     )
       return;
     setBusy(true);
+    setTransitioning({ id: item.id, action });
     try {
       const response = await api.post(
         `/api/hrms/attendance/summaries/${item.id}`,
@@ -225,6 +241,7 @@ export default function AttendanceSummaryAdmin() {
     } catch (error) {
       toast.error(errorText(error));
     } finally {
+      setTransitioning(null);
       setBusy(false);
     }
   }
@@ -487,19 +504,19 @@ export default function AttendanceSummaryAdmin() {
                     {item.status === "CALCULATED" && (
                       <button
                         className="text-[#7f303a] underline"
-                        disabled={busy || item.calculationStatus !== "READY"}
+                        disabled={busy}
                         onClick={() => void transition(item, "review")}
                       >
-                        Review
+                        {transitioning?.id === item.id && transitioning.action === "review" ? "Reviewing…" : "Review"}
                       </button>
                     )}
                     {item.status === "REVIEWED" && (
                       <button
                         className="text-[#7f303a] underline"
-                        disabled={busy || item.calculationStatus !== "READY"}
+                        disabled={busy}
                         onClick={() => void transition(item, "approve")}
                       >
-                        Approve
+                        {transitioning?.id === item.id && transitioning.action === "approve" ? "Approving…" : "Approve"}
                       </button>
                     )}
                     {item.status === "APPROVED" && (
@@ -508,7 +525,7 @@ export default function AttendanceSummaryAdmin() {
                         disabled={busy}
                         onClick={() => void transition(item, "lock")}
                       >
-                        Lock
+                        {transitioning?.id === item.id && transitioning.action === "lock" ? "Locking…" : "Lock"}
                       </button>
                     )}
                     {["APPROVED", "LOCKED"].includes(item.status) && (
@@ -517,7 +534,7 @@ export default function AttendanceSummaryAdmin() {
                         disabled={busy}
                         onClick={() => void transition(item, "reopen")}
                       >
-                        Reopen
+                        {transitioning?.id === item.id && transitioning.action === "reopen" ? "Reopening…" : "Reopen"}
                       </button>
                     )}
                   </td>
@@ -598,6 +615,31 @@ export default function AttendanceSummaryAdmin() {
             Estimated after time deductions{" "}
             {inr(detail.result.salary.estimatedAfterTimeDeductions)}
           </p>
+          {detail.result.monthlyPolicy && (
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                ["Selected month", detail.result.monthlyPolicy.selectedMonth],
+                ["Calendar days", detail.result.monthlyPolicy.totalCalendarDays],
+                ["Applicable weekly offs", detail.result.monthlyPolicy.applicableWeeklyOffDays],
+                ["Monthly working-day divisor", detail.result.monthlyPolicy.salaryDivisor ?? "Blocked: schedule unresolved"],
+                ["Employee eligible working days", detail.result.monthlyPolicy.eligibleWorkingDays],
+                ["Present days", detail.result.counts.presentDays],
+                ["Paid leave days", detail.result.counts.paidLeaveDays],
+                ["Half-day payable contribution", detail.result.days.filter((day) => day.status === "HALF_DAY").reduce((sum, day) => sum + (day.paidDayContribution ?? 0), 0)],
+                ["Total payable days", detail.result.totals.paidDays],
+                ["Fixed monthly salary", inr(detail.result.salary.monthlyFixedSalary)],
+                ["Daily salary rate", inr(detail.result.salary.dailySalaryRate)],
+                ["Per-minute salary rate", inr(detail.result.salary.perMinuteRate)],
+                ["Estimated earned salary", inr(detail.result.salary.estimatedEarnedFixedSalary)],
+                ["Applicable attendance deductions", inr(detail.result.salary.totalAttendanceImpact)],
+              ].map(([label, value]) => (
+                <div key={String(label)} className="rounded border bg-white p-2">
+                  <p className="text-xs text-slate-500">{String(label)}</p>
+                  <p className="mt-1 text-sm font-medium">{String(value ?? "—")}</p>
+                </div>
+              ))}
+            </div>
+          )}
           <p className="text-xs text-slate-600">
             Absence, unpaid leave, and half-day reductions are informational
             because those days already change paid days. Formula: monthly salary

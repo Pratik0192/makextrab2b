@@ -13,9 +13,9 @@ export async function GET(request: NextRequest) {
     const month = request.nextUrl.searchParams.get("month");
     const where = month ? { month: payrollMonth(month).start } : {};
     const items = await prisma.payrollPreparation.findMany({ where, orderBy: { month: "desc" }, take: 24, select: { id: true, month: true, status: true, totalEligibleEmployees: true, totalCalculatedEmployees: true, totalExceptionEmployees: true, totalReviewedEmployees: true, totalApprovedEmployees: true, totalEarnedFixedSalary: true, totalAdditionalEarnings: true, totalAdditionalDeductions: true, totalCalculatedNetSalary: true, calculationVersion: true, calculatedAt: true, reviewedAt: true, approvedAt: true, createdAt: true, updatedAt: true } });
-    let configuration: { monthlyFixedSalary: number | null; salaryDivisor: number | null; currency: string; issues: string[] };
-    try { const config = currentPayrollConfiguration(); configuration = { monthlyFixedSalary: config.monthlyFixedSalary, salaryDivisor: config.salaryDivisor, currency: "INR", issues: config.blockers }; }
-    catch (error) { configuration = { monthlyFixedSalary: null, salaryDivisor: null, currency: "INR", issues: [error instanceof Error ? error.message : "Payroll configuration is invalid."] }; }
+    let configuration: { monthlyFixedSalary: number | null; salaryDivisor: number | null; salaryDivisorPolicy: string; currency: string; issues: string[] };
+    try { const config = currentPayrollConfiguration(); configuration = { monthlyFixedSalary: config.monthlyFixedSalary, salaryDivisor: null, salaryDivisorPolicy: config.salaryPolicyVersion, currency: "INR", issues: config.blockers }; }
+    catch (error) { configuration = { monthlyFixedSalary: null, salaryDivisor: null, salaryDivisorPolicy: "MONTHLY_CALENDAR_WEEKLY_OFFS_V1", currency: "INR", issues: [error instanceof Error ? error.message : "Payroll configuration is invalid."] }; }
     return NextResponse.json({ items, configuration }, { headers });
   } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Could not load payroll preparations." }, { status: 503, headers }); }
 }
