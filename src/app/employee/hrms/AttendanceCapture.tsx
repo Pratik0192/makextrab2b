@@ -18,6 +18,8 @@ type Attendance = {
   checkOutAt: string | null;
   lateMinutes: number;
   status: string;
+  policyVersion?: string | null;
+  checkoutSource?: string | null;
 };
 type Correction = {
   id: string;
@@ -353,6 +355,7 @@ export default function AttendanceCapture() {
   }
 
   const isCheckedIn = Boolean(attendance?.checkInAt && !attendance.checkOutAt);
+  const usesAutomaticCheckout = attendance?.policyVersion === "CHECK_IN_LATE_DEDUCTION_V1";
   async function requestCorrection(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (correctionBusy) return;
@@ -402,7 +405,7 @@ export default function AttendanceCapture() {
               ? attendance.checkOutAt
                 ? "Checked out"
                 : isCheckedIn
-                  ? "Checked in"
+                  ? usesAutomaticCheckout ? "Checked in · automatic checkout scheduled" : "Checked in"
                   : attendance.status
               : weeklyOffToday
                 ? "Weekly off"
@@ -426,6 +429,7 @@ export default function AttendanceCapture() {
                   timeZone: "Asia/Kolkata",
                 })
               : "—"}
+            {attendance?.checkoutSource === "SYSTEM_AUTO_CHECKOUT" ? " · System automatic checkout" : ""}
           </p>
         </div>
       )}
@@ -512,7 +516,7 @@ export default function AttendanceCapture() {
             ))}
         </div>
       )}
-      {phase === "idle" && !attendance?.checkOutAt && (
+      {phase === "idle" && !attendance?.checkOutAt && !usesAutomaticCheckout && (
         <button
           disabled={loading}
           onClick={() => void startCamera()}
@@ -520,6 +524,11 @@ export default function AttendanceCapture() {
         >
           {isCheckedIn ? "Check Out" : "Check In"}
         </button>
+      )}
+      {phase === "idle" && isCheckedIn && usesAutomaticCheckout && (
+        <p className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
+          You are checked in. The system will close this attendance at the scheduled shift end; no checkout action is needed.
+        </p>
       )}
       {phase === "idle" && attendance?.checkOutAt && (
         <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
@@ -556,6 +565,7 @@ export default function AttendanceCapture() {
                         timeZone: "Asia/Kolkata",
                       })
                     : "—"}
+                  {row.checkoutSource === "SYSTEM_AUTO_CHECKOUT" ? " · System automatic checkout" : row.checkOutAt && !row.checkoutSource ? " · Historical checkout" : ""}
                 </span>
               </li>
             ))}

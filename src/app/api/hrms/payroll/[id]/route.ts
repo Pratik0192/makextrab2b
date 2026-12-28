@@ -5,6 +5,8 @@ import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
 import { calculatePayrollPreparation, invalidateUnapprovedPayroll, reviewOrApprovePayroll } from "@/lib/hrms/payroll-service";
 import { finalisePayroll } from "@/lib/hrms/payroll-settlement";
 import { currentPayrollConfiguration, stablePayrollJson } from "@/lib/hrms/payroll";
+import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
+import { blockingMonthlyReviewExceptions, weeklyOffOutcomeFromEvents } from "@/lib/hrms/weekly-off-attendance";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" };
@@ -17,14 +19,17 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const preparation = await prisma.payrollPreparation.findUnique({ where: { id }, include: { _count: { select: { items: true } }, audits: { orderBy: { createdAt: "desc" }, take: 50, select: { id: true, action: true, reason: true, previous: true, next: true, createdAt: true, actor: { select: { firstName: true, lastName: true } } } } } });
   if (!preparation) return NextResponse.json({ error: "Payroll preparation not found." }, { status: 404, headers });
   const [items, config] = await Promise.all([prisma.payrollItem.findMany({ where: { preparationId: id }, orderBy: { employeeId: "asc" }, skip: (page - 1) * pageSize, take: pageSize }), Promise.resolve(currentPayrollConfiguration())]);
-  const currentByEmployee = new Map<string, { id: string; status: string; calculationStatus: string; version: number }>();
+  const currentByEmployee = new Map<string, { id: string; status: string; calculationStatus: string; version: number; approvedAt: Date | null }>();
   const sourceIds = items.map((item) => item.sourceAttendanceSummaryId).filter((value): value is string => Boolean(value));
-  const currentSummaries = sourceIds.length ? await prisma.monthlyAttendanceSummary.findMany({ where: { id: { in: sourceIds } }, select: { id: true, status: true, calculationStatus: true, version: true, employeeId: true } }) : [];
+  const currentSummaries = sourceIds.length ? await prisma.monthlyAttendanceSummary.findMany({ where: { id: { in: sourceIds } }, select: { id: true, status: true, calculationStatus: true, version: true, approvedAt: true, employeeId: true } }) : [];
   for (const summary of currentSummaries) currentByEmployee.set(summary.employeeId, summary);
   const start = new Date(preparation.month); const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
   const exceptionCreatedFrom = new Date(start.getTime() - 330 * 60_000); const exceptionCreatedTo = new Date(end.getTime() - 330 * 60_000);
   const registerItems = await Promise.all(items.map(async (item) => {
     const latest = currentByEmployee.get(item.employeeId);
+    const attendanceSnapshot = item.attendanceSnapshot && typeof item.attendanceSnapshot === "object" && !Array.isArray(item.attendanceSnapshot) ? item.attendanceSnapshot as Record<string, unknown> : {};
+    const monthlyPolicy = attendanceSnapshot.monthlyPolicy && typeof attendanceSnapshot.monthlyPolicy === "object" && !Array.isArray(attendanceSnapshot.monthlyPolicy) ? attendanceSnapshot.monthlyPolicy as Record<string, unknown> : {};
+    const weeklyOffDates = new Set(Array.isArray(monthlyPolicy.weeklyOffDates) ? monthlyPolicy.weeklyOffDates.filter((date): date is string => typeof date === "string") : []);
     const effectiveIssues = Array.isArray(item.blockingIssues) ? [...item.blockingIssues] : [];
     if (preparation.finalisedAt) {
       const sourceDiscrepancy = Boolean(item.sourceAttendanceSummaryId && (!latest || latest.version !== item.sourceAttendanceVersion));
@@ -32,13 +37,18 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     }
     let stale = item.status === "STALE";
     if (item.sourceAttendanceSummaryId && (!latest || latest.version !== item.sourceAttendanceVersion)) { stale = true; effectiveIssues.push("Source attendance summary changed since payroll calculation."); }
-    if (item.sourceAttendanceSummaryId && latest && latest.status !== AttendanceSummaryStatus.LOCKED) { stale = true; effectiveIssues.push("Source attendance summary is no longer locked."); }
+    if (item.sourceAttendanceSummaryId && latest && (latest.status !== AttendanceSummaryStatus.LOCKED || latest.approvedAt === null || latest.calculationStatus !== "READY")) { stale = true; effectiveIssues.push("Source attendance summary is no longer approved, locked and ready."); }
     if (stablePayrollJson(preparation.salaryConfiguration) !== stablePayrollJson(config)) { stale = true; effectiveIssues.push("Current salary or attendance configuration differs from this preparation."); }
-    const [pendingLeave, pendingCorrection, openException] = await Promise.all([
+    const [pendingLeave, pendingCorrection, unresolvedExceptions] = await Promise.all([
       prisma.leaveApplication.count({ where: { employeeId: item.employeeId, status: { in: ["PENDING", "CANCELLATION_REQUESTED"] }, startDate: { lt: end }, endDate: { gte: start } } }),
       prisma.attendanceCorrectionRequest.count({ where: { employeeId: item.employeeId, status: "PENDING", attendanceDate: { gte: start, lt: end } } }),
-      prisma.attendanceException.count({ where: { employeeId: item.employeeId, resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: start, lt: end } } }, { attendanceId: null, createdAt: { gte: exceptionCreatedFrom, lt: exceptionCreatedTo } }] } }),
+      prisma.attendanceException.findMany({ where: { employeeId: item.employeeId, resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: start, lt: end } } }, { attendanceId: null, createdAt: { gte: exceptionCreatedFrom, lt: exceptionCreatedTo } }] }, select: { employeeId: true, attendanceId: true, type: true, createdAt: true, attendance: { select: { attendanceDate: true, events: { where: { eventType: "ATTENDANCE_EXCEPTION" }, orderBy: { createdAt: "desc" }, select: { details: true } } } } } }),
     ]);
+    const reviewExceptions = unresolvedExceptions.map((exception) => {
+      const exceptionDate = exception.attendance?.attendanceDate ? exception.attendance.attendanceDate.toISOString().slice(0, 10) : attendanceDateValue(exception.createdAt).toISOString().slice(0, 10);
+      return { employeeId: exception.employeeId, type: exception.type, attendanceId: exception.attendanceId, attendanceDate: exception.attendance?.attendanceDate ? exceptionDate : null, selectedDate: exceptionDate, isWeeklyOff: weeklyOffDates.has(exceptionDate), outcome: exception.attendance ? weeklyOffOutcomeFromEvents(exception.attendance.events) : null };
+    });
+    const openException = blockingMonthlyReviewExceptions(reviewExceptions, item.employeeId).length;
     if (pendingLeave) { stale = true; effectiveIssues.push("Pending leave or cancellation request affects this payroll period."); }
     if (pendingCorrection) { stale = true; effectiveIssues.push("Pending attendance correction affects this payroll period."); }
     if (openException) { stale = true; effectiveIssues.push("Unresolved attendance exception affects this payroll period."); }

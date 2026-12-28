@@ -12,6 +12,10 @@ type DayResult = {
   scheduledEnd: string | null;
   actualCheckInAt: string | null;
   actualCheckOutAt: string | null;
+  policyVersion: string | null;
+  checkoutSource: string | null;
+  automaticCheckoutProcessedAt: string | null;
+  attendanceDurationMinutes: number | null;
   scheduledWorkingMinutes: number | null;
   grossWorkedMinutes: number | null;
   netWorkedMinutes: number | null;
@@ -89,6 +93,7 @@ const blockersFor = (item: Summary) =>
   Array.isArray(item.blockingIssues)
     ? item.blockingIssues.filter((issue): issue is string => typeof issue === "string")
     : [];
+const usesAutomaticPolicyOnly = (days: DayResult[]) => days.length > 0 && days.every((day) => day.policyVersion === "CHECK_IN_LATE_DEDUCTION_V1" || day.status === "NOT_EMPLOYED" || day.status === "FUTURE");
 
 export default function AttendanceSummaryAdmin() {
   const [month, setMonth] = useState(monthToday());
@@ -275,6 +280,7 @@ export default function AttendanceSummaryAdmin() {
       ),
     [items],
   );
+  const automaticPolicyOnly = items.length > 0 && items.every((item) => usesAutomaticPolicyOnly(item.result.days));
 
   return (
     <section className="mt-6 space-y-4 rounded-xl border bg-white p-4 sm:p-5">
@@ -398,10 +404,10 @@ export default function AttendanceSummaryAdmin() {
           ["Paid leave", overview.paidLeaveDays],
           ["Unpaid leave", overview.unpaidLeaveDays],
           ["Late minutes", overview.actualLateMinutes],
-          ["Early minutes", overview.actualEarlyDepartureMinutes],
+          ["Early minutes", automaticPolicyOnly ? "Not tracked" : overview.actualEarlyDepartureMinutes],
           [
             "Potential overtime",
-            readableMinutes(overview.potentialOvertimeMinutes),
+            automaticPolicyOnly ? "Not tracked" : readableMinutes(overview.potentialOvertimeMinutes),
           ],
           ["Attendance impact", inr(overview.totalAttendanceImpact)],
           ["Open exceptions", pendingExceptions],
@@ -448,6 +454,7 @@ export default function AttendanceSummaryAdmin() {
               const result = item.result;
               const totals = result.totals;
               const counts = result.counts;
+              const revisedPolicy = usesAutomaticPolicyOnly(result.days);
               return (
                 <tr key={item.id} className="border-t align-top">
                   <td className="px-3 py-2">
@@ -468,10 +475,10 @@ export default function AttendanceSummaryAdmin() {
                     {readableMinutes(totals.actualLateMinutes)}
                   </td>
                   <td className="px-3 py-2">
-                    {readableMinutes(totals.actualEarlyDepartureMinutes)}
+                    {revisedPolicy ? "Not tracked" : readableMinutes(totals.actualEarlyDepartureMinutes)}
                   </td>
                   <td className="px-3 py-2">
-                    {readableMinutes(totals.potentialOvertimeMinutes)}
+                    {revisedPolicy ? "Not tracked" : readableMinutes(totals.potentialOvertimeMinutes)}
                   </td>
                   <td className="px-3 py-2">
                     {inr(item.totalAttendanceImpact)}
@@ -646,6 +653,7 @@ export default function AttendanceSummaryAdmin() {
             ÷ divisor × paid days; time deductions are added only when
             configured and not overlapping a partial-day reduction.
           </p>
+          <p className="text-xs text-slate-500">For automatic-checkout policy rows, attendance duration is calculated from check-in to scheduled shift end and does not prove continuous physical presence.</p>
           {detail.configurationSnapshot !== undefined && (
             <details className="text-xs">
               <summary className="cursor-pointer">
@@ -666,7 +674,7 @@ export default function AttendanceSummaryAdmin() {
                     "Scheduled",
                     "Check-in",
                     "Check-out",
-                    "Worked",
+                    "Attendance duration (info)",
                     "Late actual/chargeable",
                     "Early actual/chargeable",
                     "Potential OT",
@@ -705,20 +713,23 @@ export default function AttendanceSummaryAdmin() {
                             { timeZone: "Asia/Kolkata" },
                           )
                         : "—"}
+                      {day.checkoutSource === "SYSTEM_AUTO_CHECKOUT" && <small className="block text-slate-500">System automatic checkout</small>}
+                      {day.automaticCheckoutProcessedAt && <small className="block text-slate-500">Processed {new Date(day.automaticCheckoutProcessedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</small>}
+                      {day.checkoutSource === "ADMIN_CORRECTION" && <small className="block text-slate-500">Administrator correction</small>}
+                      {day.actualCheckOutAt && !day.checkoutSource && <small className="block text-slate-500">Historical checkout · source not recorded</small>}
                     </td>
                     <td className="px-2 py-2">
-                      {readableMinutes(day.netWorkedMinutes)}
+                      {readableMinutes(day.attendanceDurationMinutes ?? day.netWorkedMinutes)}
                     </td>
                     <td className="px-2 py-2">
                       {readableMinutes(day.actualLateMinutes)} /{" "}
                       {readableMinutes(day.chargeableLateMinutes)}
                     </td>
                     <td className="px-2 py-2">
-                      {readableMinutes(day.actualEarlyDepartureMinutes)} /{" "}
-                      {readableMinutes(day.chargeableEarlyDepartureMinutes)}
+                      {day.policyVersion === "CHECK_IN_LATE_DEDUCTION_V1" ? "Not tracked" : `${readableMinutes(day.actualEarlyDepartureMinutes)} / ${readableMinutes(day.chargeableEarlyDepartureMinutes)}`}
                     </td>
                     <td className="px-2 py-2">
-                      {readableMinutes(day.potentialOvertimeMinutes)}
+                      {day.policyVersion === "CHECK_IN_LATE_DEDUCTION_V1" ? "Not tracked" : readableMinutes(day.potentialOvertimeMinutes)}
                     </td>
                     <td className="px-2 py-2">
                       {day.paidDayContribution ?? "—"}

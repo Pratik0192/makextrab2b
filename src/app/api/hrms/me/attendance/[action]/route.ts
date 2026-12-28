@@ -1,4 +1,4 @@
-import { AttendanceEventType, AttendanceExceptionType, AttendanceEvidenceType, AttendanceVerificationStatus, FaceEnrollmentStatus, LeaveApplicationStatus } from "@/generated/prisma/client";
+import { AttendanceEventType, AttendanceExceptionType, AttendanceEvidenceType, AttendancePolicyVersion, AttendanceVerificationStatus, FaceEnrollmentStatus, LeaveApplicationStatus } from "@/generated/prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
@@ -9,6 +9,7 @@ import { encryptBiometricBytes } from "@/lib/hrms/biometric-crypto";
 import { deleteEncryptedHrmsBiometricAsset, downloadPrivateHrmsDocument, uploadEncryptedHrmsBiometricAsset } from "@/lib/cloudinary";
 import { logAttendanceDiagnostic } from "@/lib/hrms/attendance-diagnostics";
 import { attendanceDateForShift, lateMinutesAtShift } from "@/lib/hrms/schedule";
+import { attendancePolicyVersionForDate } from "@/lib/hrms/attendance-calculation";
 import sharp from "sharp";
 
 export const runtime = "nodejs";
@@ -139,6 +140,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.DUPLICATE_ATTEMPT, AttendanceEventType.DUPLICATE_ATTEMPT, "DUPLICATE_CHECK_IN", undefined, undefined, undefined, false).catch(() => undefined);
     return NextResponse.json({ error: "You already have a check-in for today." }, { status: 409, headers });
   }
+  if (action === "check-out" && existing?.policyVersion === AttendancePolicyVersion.CHECK_IN_LATE_DEDUCTION_V1) {
+    return NextResponse.json({ error: "Your attendance uses automatic checkout at the scheduled shift end." }, { status: 409, headers });
+  }
   if (action === "check-out" && (!existing?.checkInAt || existing.checkOutAt)) {
     await recordFailure(employeeLink.id, key, existing?.checkOutAt ? AttendanceExceptionType.DUPLICATE_ATTEMPT : AttendanceExceptionType.INVALID_ATTENDANCE_SEQUENCE, AttendanceEventType.ATTENDANCE_EXCEPTION, existing?.checkOutAt ? "DUPLICATE_CHECK_OUT" : "CHECK_OUT_WITHOUT_CHECK_IN", undefined, undefined, undefined, !existing?.checkOutAt).catch(() => undefined);
     return NextResponse.json({ error: existing?.checkOutAt ? "You already checked out today." : "A successful check-in is required before check-out." }, { status: 409, headers });
@@ -214,7 +218,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const assignment = await tx.employee.findUnique({ where: { id: employeeLink.id }, select: { shiftId: true, weeklyOffDay: true } });
         if (assignment?.shiftId !== shift.id || assignment.weeklyOffDay !== employee.weeklyOffDay) throw new AttendanceError("Your work schedule changed during verification. Please retry.", 409);
         const lateMinutes = lateMinutesAtShift(now, shift.startTime, shift.gracePeriodMinutes, date);
-        const attendance = await tx.dailyAttendance.create({ data: { employeeId: employeeLink.id, attendanceDate: date, shiftId: shift.id, shiftCodeSnapshot: shift.code, shiftNameSnapshot: shift.name, shiftStartTimeSnapshot: shift.startTime, shiftEndTimeSnapshot: shift.endTime, shiftGracePeriodMinutesSnapshot: shift.gracePeriodMinutes, weeklyOffSnapshot: employee.weeklyOffDay, checkInAt: now, lateMinutes, status: lateMinutes > 0 ? "LATE" : "PRESENT", checkInVerificationStatus: AttendanceVerificationStatus.PASSED } });
+        const policyVersion = attendancePolicyVersionForDate(date.toISOString().slice(0, 10));
+        const attendance = await tx.dailyAttendance.create({ data: { employeeId: employeeLink.id, attendanceDate: date, shiftId: shift.id, shiftCodeSnapshot: shift.code, shiftNameSnapshot: shift.name, shiftStartTimeSnapshot: shift.startTime, shiftEndTimeSnapshot: shift.endTime, shiftGracePeriodMinutesSnapshot: shift.gracePeriodMinutes, weeklyOffSnapshot: employee.weeklyOffDay, checkInAt: now, policyVersion, lateMinutes, status: lateMinutes > 0 ? "LATE" : "PRESENT", checkInVerificationStatus: AttendanceVerificationStatus.PASSED } });
         const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventType: AttendanceEventType.CHECK_IN_SUCCESS, occurredAt: now, idempotencyKey: key } });
         await tx.attendanceVerificationAttempt.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, status: AttendanceVerificationStatus.PASSED, score, threshold, durationMs } });
         await tx.attendanceEvidence.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_IN_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length } });
@@ -222,7 +227,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         await invalidateCalculatedSummary(date);
         return attendance;
       }
-      const changed = await tx.dailyAttendance.updateMany({ where: { employeeId: employeeLink.id, attendanceDate: date, checkInAt: { not: null }, checkOutAt: null }, data: { checkOutAt: now, checkOutVerificationStatus: AttendanceVerificationStatus.PASSED } });
+      const changed = await tx.dailyAttendance.updateMany({ where: { employeeId: employeeLink.id, attendanceDate: date, checkInAt: { not: null }, checkOutAt: null }, data: { checkOutAt: now, checkoutSource: "MANUAL", checkOutVerificationStatus: AttendanceVerificationStatus.PASSED } });
       if (changed.count !== 1) throw new AttendanceError("This attendance action was already recorded.", 409);
       const updated = await tx.dailyAttendance.findUniqueOrThrow({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: date } } });
       const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: updated.id, eventType: AttendanceEventType.CHECK_OUT_SUCCESS, occurredAt: now, idempotencyKey: key } });

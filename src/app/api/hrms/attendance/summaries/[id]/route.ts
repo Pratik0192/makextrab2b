@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
 import { attendanceConfigurationMatchesSnapshot, getAttendanceCalculationConfig, summaryTransitionError } from "@/lib/hrms/attendance-calculation";
+import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
+import { blockingMonthlyReviewExceptions, weeklyOffOutcomeFromEvents } from "@/lib/hrms/weekly-off-attendance";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" };
@@ -38,11 +40,22 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       if (transitionError) throw new Error(transitionError);
       if (action === "review" || action === "approve" || action === "lock") {
         const monthEnd = new Date(Date.UTC(current.month.getUTCFullYear(), current.month.getUTCMonth() + 1, 1));
-        const [pendingCorrections, openExceptions] = await Promise.all([
+        const [pendingCorrections, unresolvedExceptions] = await Promise.all([
           tx.attendanceCorrectionRequest.count({ where: { employeeId: current.employeeId, status: "PENDING", attendanceDate: { gte: current.month, lt: monthEnd } } }),
-          tx.attendanceException.count({ where: { employeeId: current.employeeId, resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: current.month, lt: monthEnd } } }, { attendanceId: null, createdAt: { gte: current.month, lt: monthEnd } }] } }),
+          tx.attendanceException.findMany({ where: { employeeId: current.employeeId, resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: current.month, lt: monthEnd } } }, { attendanceId: null, createdAt: { gte: new Date(current.month.getTime() - 330 * 60_000), lt: new Date(monthEnd.getTime() - 330 * 60_000) } }] }, select: { employeeId: true, attendanceId: true, type: true, createdAt: true, attendance: { select: { attendanceDate: true, events: { where: { eventType: "ATTENDANCE_EXCEPTION" }, orderBy: { createdAt: "desc" }, select: { details: true } } } } } }),
         ]);
-        if (pendingCorrections || openExceptions) throw new Error("BLOCKED");
+        const result = current.result && typeof current.result === "object" && !Array.isArray(current.result) ? current.result as Record<string, unknown> : {};
+        const monthlyPolicy = result.monthlyPolicy && typeof result.monthlyPolicy === "object" && !Array.isArray(result.monthlyPolicy) ? result.monthlyPolicy as Record<string, unknown> : {};
+        const weeklyOffDates = new Set(Array.isArray(monthlyPolicy.weeklyOffDates) ? monthlyPolicy.weeklyOffDates.filter((date): date is string => typeof date === "string") : []);
+        const reviewExceptions = unresolvedExceptions.map((exception) => {
+          const exceptionDate = exception.attendance?.attendanceDate ? exception.attendance.attendanceDate.toISOString().slice(0, 10) : attendanceDateValue(exception.createdAt).toISOString().slice(0, 10);
+          return { employeeId: exception.employeeId, type: exception.type, attendanceId: exception.attendanceId, attendanceDate: exception.attendance?.attendanceDate ? exceptionDate : null, selectedDate: exceptionDate, isWeeklyOff: weeklyOffDates.has(exceptionDate), outcome: exception.attendance ? weeklyOffOutcomeFromEvents(exception.attendance.events) : null };
+        });
+        const blockingExceptions = blockingMonthlyReviewExceptions(reviewExceptions, current.employeeId);
+        if (pendingCorrections || blockingExceptions.length) {
+          const reasons = [pendingCorrections ? `${pendingCorrections} pending attendance correction(s) remain for this employee in the selected month.` : "", blockingExceptions.length ? `Unresolved attendance exception(s): ${blockingExceptions.map((item) => `${item.selectedDate} (${item.type.replaceAll("_", " ").toLowerCase()})`).join(", ")}.` : ""].filter(Boolean);
+          throw new Error(`ATTENDANCE_BLOCKED:${reasons.join(" ")}`);
+        }
       }
       const nextStatus = action === "review" ? AttendanceSummaryStatus.REVIEWED : action === "approve" ? AttendanceSummaryStatus.APPROVED : action === "lock" ? AttendanceSummaryStatus.LOCKED : AttendanceSummaryStatus.DRAFT;
       const nextVersion = action === "reopen" ? current.version + 1 : current.version;
@@ -60,7 +73,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     if (message === "CONFIG_CHANGED") return NextResponse.json({ error: "Attendance policy configuration changed. Recalculate and review this summary again." }, { status: 409, headers });
     if (message === "CONFIG_INVALID") return NextResponse.json({ error: "Attendance calculation configuration is invalid. Contact a Super Admin." }, { status: 503, headers });
     if (message === "LOCKED") return NextResponse.json({ error: "Locked summaries cannot be changed. Reopen with a reason first." }, { status: 409, headers });
-    if (message === "BLOCKED") return NextResponse.json({ error: "Resolve the configuration and attendance blockers before reviewing or approving this summary." }, { status: 409, headers });
+    if (message.startsWith("ATTENDANCE_BLOCKED:")) return NextResponse.json({ error: message.slice("ATTENDANCE_BLOCKED:".length) }, { status: 409, headers });
     if (message === "INVALID_TRANSITION") return NextResponse.json({ error: "This action is not available in the summary's current status." }, { status: 409, headers });
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2034") return NextResponse.json({ error: "Another administrator changed this summary. Refresh and retry." }, { status: 409, headers });
     throw error;

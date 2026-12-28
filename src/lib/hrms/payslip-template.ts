@@ -1,6 +1,6 @@
 import { safeCompanyLogoUrl } from "@/lib/invoice-pdf-template";
 
-export const PAYSLIP_TEMPLATE_VERSION = "payslip-a4-v2";
+export const PAYSLIP_TEMPLATE_VERSION = "payslip-a4-v3";
 
 export type PayslipViewModel = {
   reference: string;

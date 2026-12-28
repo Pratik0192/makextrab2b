@@ -61,6 +61,25 @@ export function isDependentMissingCheckoutException(input: {
     input.outcome === "ACCIDENTAL_NO_WORK";
 }
 
+export type MonthlyReviewException = {
+  employeeId: string;
+  type: string;
+  attendanceId: string | null;
+  attendanceDate: string | null;
+  selectedDate: string;
+  isWeeklyOff: boolean;
+  outcome: WeeklyOffAttendanceOutcome | null;
+};
+
+/** Applies the same employee scope and accidental weekly-off exception rule to monthly review actions. */
+export function blockingMonthlyReviewExceptions(
+  exceptions: MonthlyReviewException[],
+  employeeId: string,
+) {
+  return exceptions.filter((exception) => exception.employeeId === employeeId &&
+    !isDependentMissingCheckoutException(exception));
+}
+
 export function isEffectiveAttendanceRecord(input: {
   isWeeklyOff: boolean;
   outcome: WeeklyOffAttendanceOutcome | null;

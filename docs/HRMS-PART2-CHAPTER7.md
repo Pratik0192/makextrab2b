@@ -6,6 +6,8 @@ Chapter 7 adds deterministic daily calculation snapshots inside employee/month s
 
 The current codebase has no leave model or approved leave source. It also had no public holiday calendar. The service does not manufacture leave or holiday records. Summaries include explicit blockers for unavailable leave reconciliation and policy settings; they cannot be reviewed, approved, or locked until those blockers are resolved. A JSON public holiday date configuration is now supported, but approved leave still depends on the later leave chapter.
 
+> **Policy revision:** [HRMS Attendance Policy Revision](./HRMS-ATTENDANCE-POLICY-REVISION.md) documents the later, versioned check-in and automatic-checkout policy. The policy defaults to legacy mode until a prospective effective date is configured. Rows keep their policy version so recalculating earlier attendance does not silently change its historical classification.
+
 ## Configuration
 
 `HRMS_FIXED_MONTHLY_SALARY` is the existing server-only fixed salary setting. The salary is stored as a snapshot when a summary is calculated.

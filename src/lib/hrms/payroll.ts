@@ -1,11 +1,11 @@
 import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
 import { attendanceConfigurationMatchesSnapshot, getAttendanceCalculationConfig, type AttendanceCalculationConfig } from "@/lib/hrms/attendance-calculation";
-import { payrollCalculation } from "./payroll-calculation.ts";
+import { payrollAttendanceSummaryBlockers, payrollCalculation, payrollDecimal, payrollInputBlockers } from "./payroll-calculation.ts";
 export { payrollCalculation } from "./payroll-calculation.ts";
 
 const safeObject = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const finite = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null;
-const decimal = (value: unknown) => typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? value.toFixed(8) : null;
+const decimal = payrollDecimal;
 
 export function payrollMonth(value: unknown) {
   if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw new Error("Choose a valid payroll month.");
@@ -42,11 +42,8 @@ export function calculatePayrollItem(input: { employee: Record<string, unknown>;
   const sourceConfig = summary.configurationSnapshot;
   const config = input.currentConfig;
   blockingIssues.push(...config.blockers.map((issue) => `Current attendance configuration: ${issue}`));
-  if (!attendanceConfigurationMatchesSnapshot(sourceConfig, config)) blockingIssues.push("Attendance calculation configuration differs from the current server configuration. Recalculate attendance through its authorized workflow.");
-  if (summary.status !== "LOCKED") blockingIssues.push(`Attendance summary is ${String(summary.status)}; payroll requires an approved and locked summary.`);
-  if (summary.calculationStatus !== "READY") blockingIssues.push("Attendance summary has calculation blockers.");
   const summaryIssues = Array.isArray(summary.blockingIssues) ? summary.blockingIssues.filter((issue): issue is string => typeof issue === "string") : [];
-  blockingIssues.push(...summaryIssues);
+  blockingIssues.push(...payrollAttendanceSummaryBlockers({ status: String(summary.status), approved: summary.approvedAt !== null, calculationStatus: String(summary.calculationStatus), configurationMatches: attendanceConfigurationMatchesSnapshot(sourceConfig, config), issues: summaryIssues }));
   if (input.pendingCorrectionCount) blockingIssues.push(`${input.pendingCorrectionCount} attendance correction request(s) are pending.`);
   if (input.openExceptionCount) blockingIssues.push(`${input.openExceptionCount} attendance exception(s) are unresolved.`);
   if (input.pendingLeaveCount) blockingIssues.push(`${input.pendingLeaveCount} leave application/cancellation request(s) affect this period.`);
@@ -56,7 +53,7 @@ export function calculatePayrollItem(input: { employee: Record<string, unknown>;
   const paidDays = finite(totals.paidDays);
   const late = decimal(salary.lateDeduction);
   const early = decimal(salary.earlyDepartureDeduction);
-  if (!monthlyFixedSalary || salaryDivisor === null || salaryDivisor <= 0 || paidDays === null || late === null || early === null) blockingIssues.push("Attendance summary lacks valid salary, divisor, paid-day or deduction values.");
+  blockingIssues.push(...payrollInputBlockers({ monthlySalary: monthlyFixedSalary, salaryDivisor, paidDays, lateDeduction: late, earlyDeduction: early }));
   if (monthlyFixedSalary && config.monthlyFixedSalary !== null && Number(monthlyFixedSalary) !== config.monthlyFixedSalary) blockingIssues.push("Attendance summary salary differs from the current configured monthly salary.");
   if (paidDays !== null && salaryDivisor !== null && paidDays > salaryDivisor) blockingIssues.push("Paid days exceed the monthly working-day divisor; confirm the applicable pay policy before approval.");
   const approvedOvertimeMinutes = finite(totals.approvedOvertimeMinutes) ?? 0;
@@ -67,7 +64,7 @@ export function calculatePayrollItem(input: { employee: Record<string, unknown>;
   const otherEarningsCents = input.adjustments.filter((adjustment) => adjustment.direction === "EARNING").reduce((sum, adjustment) => sum + BigInt(Math.round(Number(adjustment.amount) * 100)), BigInt(0));
   const otherDeductionsCents = input.adjustments.filter((adjustment) => adjustment.direction === "DEDUCTION").reduce((sum, adjustment) => sum + BigInt(Math.round(Number(adjustment.amount) * 100)), BigInt(0));
   let amounts: ReturnType<typeof payrollCalculation> | null = null;
-  if (monthlyFixedSalary && salaryDivisor && paidDays !== null && late && early) {
+  if (monthlyFixedSalary !== null && Number(monthlyFixedSalary) > 0 && salaryDivisor !== null && salaryDivisor > 0 && paidDays !== null && late !== null && early !== null) {
     try { amounts = payrollCalculation({ monthlySalary: monthlyFixedSalary, salaryDivisor, paidDays, lateDeduction: late, earlyDeduction: early, otherEarningsCents, otherDeductionsCents }); }
     catch (error) { blockingIssues.push(error instanceof Error ? error.message : "Payroll amount calculation failed."); }
   }

@@ -4,8 +4,9 @@ import { prisma } from "@/lib/prisma";
 import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
 import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
 import { isWeeklyOffOn } from "@/lib/hrms/schedule";
-import { aggregateAttendanceDays, calculateAttendanceDay, getAttendanceCalculationConfig, type AttendanceDayInput } from "@/lib/hrms/attendance-calculation";
-import { isDependentMissingCheckoutException, weeklyOffOutcomeFromEvents } from "@/lib/hrms/weekly-off-attendance";
+import { aggregateAttendanceDays, attendancePolicyVersionForDate, calculateAttendanceDay, getAttendanceCalculationConfig, type AttendanceDayInput } from "@/lib/hrms/attendance-calculation";
+import { reconcileAutomaticCheckouts } from "@/lib/hrms/automatic-checkout";
+import { blockingMonthlyReviewExceptions, weeklyOffOutcomeFromEvents } from "@/lib/hrms/weekly-off-attendance";
 import { monthlyWorkingDayPolicy } from "@/lib/hrms/monthly-working-days";
 
 export const dynamic = "force-dynamic";
@@ -24,11 +25,14 @@ export async function POST(request: NextRequest) {
   const range = parseMonth(body?.month);
   if (!range) return NextResponse.json({ error: "Choose a valid attendance month." }, { status: 400, headers });
   if (body.employeeId !== undefined && (typeof body.employeeId !== "string" || !body.employeeId)) return NextResponse.json({ error: "Choose a valid employee." }, { status: 400, headers });
+  try { await reconcileAutomaticCheckouts(); }
+  catch { return NextResponse.json({ error: "Automatic checkout reconciliation failed. No attendance summary was recalculated; retry after reviewing server logs." }, { status: 503, headers }); }
   let config;
   try { config = getAttendanceCalculationConfig(); } catch {
     return NextResponse.json({ error: "HRMS attendance calculation configuration is invalid. Review the server-only HRMS calculation settings." }, { status: 503, headers });
   }
-  const nowDate = dateKey(attendanceDateValue(new Date()));
+  const nowAt = new Date();
+  const nowDate = dateKey(attendanceDateValue(nowAt));
   const latestDate = range.to.getTime() - 86_400_000 < new Date(`${nowDate}T00:00:00Z`).getTime() ? previousDay(range.to) : nowDate;
   const employees = await prisma.employee.findMany({
     where: { joiningDate: { lt: range.to }, ...(body.employeeId ? { id: body.employeeId } : {}) },
@@ -37,7 +41,7 @@ export async function POST(request: NextRequest) {
       id: true, employeeCode: true, firstName: true, lastName: true, joiningDate: true, weeklyOffDay: true, shift: { select: { startTime: true, endTime: true, gracePeriodMinutes: true } },
       department: { select: { name: true } }, designation: { select: { name: true } }, exit: { select: { lastWorkingDate: true } },
       history: { orderBy: [{ effectiveDate: "asc" }, { createdAt: "asc" }], select: { effectiveDate: true, createdAt: true, previousShiftStartTime: true, previousShiftEndTime: true, previousShiftGraceMinutes: true, newShiftStartTime: true, newShiftEndTime: true, newShiftGraceMinutes: true, previousWeeklyOffDay: true, newWeeklyOffDay: true } },
-      attendance: { where: { attendanceDate: { gte: range.from, lt: range.to } }, orderBy: { attendanceDate: "asc" }, select: { attendanceDate: true, checkInAt: true, checkOutAt: true, shiftStartTimeSnapshot: true, shiftEndTimeSnapshot: true, shiftGracePeriodMinutesSnapshot: true, weeklyOffSnapshot: true, events: { where: { eventType: "ATTENDANCE_EXCEPTION" }, orderBy: { createdAt: "desc" }, select: { details: true } } } },
+      attendance: { where: { attendanceDate: { gte: range.from, lt: range.to } }, orderBy: { attendanceDate: "asc" }, select: { attendanceDate: true, checkInAt: true, checkOutAt: true, policyVersion: true, checkoutSource: true, automaticCheckoutProcessedAt: true, shiftStartTimeSnapshot: true, shiftEndTimeSnapshot: true, shiftGracePeriodMinutesSnapshot: true, weeklyOffSnapshot: true, events: { where: { eventType: "ATTENDANCE_EXCEPTION" }, orderBy: { createdAt: "desc" }, select: { details: true } } } },
       attendanceExceptions: { where: { resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: range.from, lt: range.to } } }, { attendanceId: null, createdAt: { gte: new Date(range.from.getTime() - 330 * 60_000), lt: new Date(range.to.getTime() - 330 * 60_000) } }] }, select: { attendanceId: true, type: true, createdAt: true, attendance: { select: { attendanceDate: true } } } },
       attendanceCorrections: { where: { status: "PENDING", attendanceDate: { gte: range.from, lt: range.to } }, select: { attendanceDate: true } },
     },
@@ -69,15 +73,15 @@ export async function POST(request: NextRequest) {
     const attendanceByDate = new Map(employee.attendance.map((record) => [dateKey(record.attendanceDate), record]));
     const monthlyPolicy = monthlyPolicies.get(employee.id)!;
     const employeeConfig = { ...config, salaryDivisor: monthlyPolicy.salaryDivisor, blockers: [...config.blockers, ...monthlyPolicy.blockers] };
-    const exceptionDays = new Set(employee.attendanceExceptions.flatMap((item) => {
+    const reviewExceptions = employee.attendanceExceptions.map((item) => {
       const exceptionDate = item.attendance?.attendanceDate ? dateKey(item.attendance.attendanceDate) : dateKey(attendanceDateValue(item.createdAt));
       const record = item.attendanceId ? attendanceByDate.get(exceptionDate) ?? null : null;
       const weeklyOffDay = monthlyPolicy.weeklyOffByDate[exceptionDate] ?? null;
       const isWeeklyOff = isWeeklyOffOn(new Date(`${exceptionDate}T00:00:00.000Z`), weeklyOffDay);
       const outcome = record ? weeklyOffOutcomeFromEvents(record.events) : null;
-      if (isDependentMissingCheckoutException({ type: item.type, attendanceId: item.attendanceId, attendanceDate: item.attendance?.attendanceDate ? exceptionDate : null, selectedDate: exceptionDate, isWeeklyOff, outcome })) return [];
-      return [exceptionDate];
-    }));
+      return { employeeId: employee.id, type: item.type, attendanceId: item.attendanceId, attendanceDate: item.attendance?.attendanceDate ? exceptionDate : null, selectedDate: exceptionDate, isWeeklyOff, outcome };
+    });
+    const exceptionDays = new Set(blockingMonthlyReviewExceptions(reviewExceptions, employee.id).map((item) => item.selectedDate));
     const pendingDays = new Set(employee.attendanceCorrections.map((item) => dateKey(item.attendanceDate)));
     const history = employee.history.filter((item) => item.newShiftStartTime || item.newShiftEndTime || item.previousShiftStartTime || item.previousShiftEndTime);
     const daily: ReturnType<typeof calculateAttendanceDay>[] = [];
@@ -97,9 +101,10 @@ export async function POST(request: NextRequest) {
       const input: AttendanceDayInput = {
         date: key, joiningDate: dateKey(employee.joiningDate), lastWorkingDate: employee.exit?.lastWorkingDate ? dateKey(employee.exit.lastWorkingDate) : null, weeklyOffDay,
         shift: record?.shiftStartTimeSnapshot && record.shiftEndTimeSnapshot && record.shiftGracePeriodMinutesSnapshot !== null ? { startTime: record.shiftStartTimeSnapshot, endTime: record.shiftEndTimeSnapshot, gracePeriodMinutes: record.shiftGracePeriodMinutesSnapshot } : shift,
-        attendance: record ? { checkInAt: record.checkInAt, checkOutAt: record.checkOutAt, shiftStartTimeSnapshot: record.shiftStartTimeSnapshot, shiftEndTimeSnapshot: record.shiftEndTimeSnapshot, shiftGracePeriodMinutesSnapshot: record.shiftGracePeriodMinutesSnapshot } : null,
+        attendance: record ? { checkInAt: record.checkInAt, checkOutAt: record.checkOutAt, shiftStartTimeSnapshot: record.shiftStartTimeSnapshot, shiftEndTimeSnapshot: record.shiftEndTimeSnapshot, shiftGracePeriodMinutesSnapshot: record.shiftGracePeriodMinutesSnapshot, checkoutSource: record.checkoutSource, automaticCheckoutProcessedAt: record.automaticCheckoutProcessedAt } : null,
+        policyVersion: record ? record.policyVersion ?? "LEGACY_DURATION_V1" : attendancePolicyVersionForDate(key),
         hasBlockingException: exceptionDays.has(key),
-        hasPendingCorrection: pendingDays.has(key), weeklyOffAttendanceOutcome: record ? weeklyOffOutcomeFromEvents(record.events) : null, nowDate,
+        hasPendingCorrection: pendingDays.has(key), weeklyOffAttendanceOutcome: record ? weeklyOffOutcomeFromEvents(record.events) : null, nowDate, nowAt,
         leave: leaveByEmployeeDate.has(`${employee.id}:${key}`) ? { paidDays: leaveByEmployeeDate.get(`${employee.id}:${key}`)!.paidDays, unpaidDays: leaveByEmployeeDate.get(`${employee.id}:${key}`)!.unpaidDays, resolution: leaveByEmployeeDate.get(`${employee.id}:${key}`)!.resolution } : null,
       };
       const calculatedDay = calculateAttendanceDay(input, employeeConfig);

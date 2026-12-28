@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { calculatePayrollItem, currentPayrollConfiguration, payrollJsonObject, payrollMonth, stablePayrollJson } from "@/lib/hrms/payroll";
 import { attendanceConfigurationMatchesSnapshot } from "@/lib/hrms/attendance-calculation";
 import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
+import { blockingMonthlyReviewExceptions, weeklyOffOutcomeFromEvents } from "@/lib/hrms/weekly-off-attendance";
 
 const dayKey = (value: Date) => value.toISOString().slice(0, 10);
 const jsonInput = (value: unknown) => value as Prisma.InputJsonValue;
@@ -67,13 +68,21 @@ export async function calculatePayrollPreparation(preparationId: string, actorId
       const activation = employee.lifecycleEvents.find((event) => payrollJsonObject(event.details).status === "COMPLETED")?.createdAt ?? null;
       const employeeSnapshot = employeePayrollSnapshot(employee, activation);
       const summary = await tx.monthlyAttendanceSummary.findUnique({ where: { employeeId_month: { employeeId: employee.id, month: monthStart } } });
-      const [pendingLeaveCount, pendingCorrectionCount, openExceptionCount, adjustments, leaveApplications] = await Promise.all([
+      const [pendingLeaveCount, pendingCorrectionCount, unresolvedExceptions, adjustments, leaveApplications] = await Promise.all([
         tx.leaveApplication.count({ where: { employeeId: employee.id, status: { in: ["PENDING", "CANCELLATION_REQUESTED"] }, startDate: { lt: monthEnd }, endDate: { gte: monthStart } } }),
         tx.attendanceCorrectionRequest.count({ where: { employeeId: employee.id, status: "PENDING", attendanceDate: { gte: monthStart, lt: monthEnd } } }),
-        tx.attendanceException.count({ where: { employeeId: employee.id, resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: monthStart, lt: monthEnd } } }, { attendanceId: null, createdAt: { gte: exceptionCreatedFrom, lt: exceptionCreatedTo } }] } }),
+        tx.attendanceException.findMany({ where: { employeeId: employee.id, resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: monthStart, lt: monthEnd } } }, { attendanceId: null, createdAt: { gte: exceptionCreatedFrom, lt: exceptionCreatedTo } }] }, select: { employeeId: true, attendanceId: true, type: true, createdAt: true, attendance: { select: { attendanceDate: true, events: { where: { eventType: "ATTENDANCE_EXCEPTION" }, orderBy: { createdAt: "desc" }, select: { details: true } } } } } }),
         tx.payrollAdjustment.findMany({ where: { preparationId, employeeId: employee.id, postFinalisation: false, status: "APPROVED" }, orderBy: { createdAt: "asc" }, select: { direction: true, amount: true, reason: true, reference: true, createdAt: true } }),
         tx.leaveApplication.findMany({ where: { employeeId: employee.id, status: { in: ["APPROVED", "CANCELLATION_REQUESTED", "PENDING"] }, startDate: { lt: monthEnd }, endDate: { gte: monthStart } }, select: { id: true, status: true, startDate: true, endDate: true, halfDayDate: true, approvedDays: true, approvedIsPaid: true, approvedContributions: true, leaveType: { select: { name: true, code: true, isPaid: true } } } }),
       ]);
+      const summaryResult = payrollJsonObject(summary?.result);
+      const monthlyPolicy = payrollJsonObject(summaryResult.monthlyPolicy);
+      const weeklyOffDates = new Set(Array.isArray(monthlyPolicy.weeklyOffDates) ? monthlyPolicy.weeklyOffDates.filter((date): date is string => typeof date === "string") : []);
+      const reviewExceptions = unresolvedExceptions.map((exception) => {
+        const exceptionDate = exception.attendance?.attendanceDate ? dayKey(exception.attendance.attendanceDate) : dayKey(attendanceDateValue(exception.createdAt));
+        return { employeeId: exception.employeeId, type: exception.type, attendanceId: exception.attendanceId, attendanceDate: exception.attendance?.attendanceDate ? exceptionDate : null, selectedDate: exceptionDate, isWeeklyOff: weeklyOffDates.has(exceptionDate), outcome: exception.attendance ? weeklyOffOutcomeFromEvents(exception.attendance.events) : null };
+      });
+      const openExceptionCount = blockingMonthlyReviewExceptions(reviewExceptions, employee.id).length;
       const leaveSnapshot = leaveApplications.map((application) => ({ ...application, startDate: dayKey(application.startDate), endDate: dayKey(application.endDate), halfDayDate: application.halfDayDate ? dayKey(application.halfDayDate) : null, approvedDays: application.approvedDays?.toFixed(2) ?? null }));
       const calculation = calculatePayrollItem({ employee: employeeSnapshot, summary: summary as unknown as Record<string, unknown> | null, currentConfig, pendingLeaveCount, pendingCorrectionCount, openExceptionCount, adjustments: adjustments.map((adjustment) => ({ direction: adjustment.direction, amount: adjustment.amount.toFixed(2) })), leaveApplications: leaveSnapshot });
       const activationDay = activation ? dayKey(activation) : null;
@@ -120,16 +129,24 @@ export async function validatePayrollSources(tx: Prisma.TransactionClient, prepa
       if (stablePayrollJson(item.employeeSnapshot) !== stablePayrollJson(employeePayrollSnapshot(employee, activation))) blockers.push(`${employee.employeeCode}: employee profile or eligibility changed since payroll calculation.`);
       if (employee.status === EmployeeStatus.ONBOARDING) blockers.push(`${employee.employeeCode}: employee is not activated.`);
     }
-    const [pendingLeave, pendingCorrection, openException] = await Promise.all([
+    const [pendingLeave, pendingCorrection, unresolvedExceptions] = await Promise.all([
       tx.leaveApplication.count({ where: { employeeId: item.employeeId, status: { in: ["PENDING", "CANCELLATION_REQUESTED"] }, startDate: { lt: monthEnd }, endDate: { gte: monthStart } } }),
       tx.attendanceCorrectionRequest.count({ where: { employeeId: item.employeeId, status: "PENDING", attendanceDate: { gte: monthStart, lt: monthEnd } } }),
-      tx.attendanceException.count({ where: { employeeId: item.employeeId, resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: monthStart, lt: monthEnd } } }, { attendanceId: null, createdAt: { gte: exceptionCreatedFrom, lt: exceptionCreatedTo } }] } }),
+      tx.attendanceException.findMany({ where: { employeeId: item.employeeId, resolvedAt: null, OR: [{ attendance: { attendanceDate: { gte: monthStart, lt: monthEnd } } }, { attendanceId: null, createdAt: { gte: exceptionCreatedFrom, lt: exceptionCreatedTo } }] }, select: { employeeId: true, attendanceId: true, type: true, createdAt: true, attendance: { select: { attendanceDate: true, events: { where: { eventType: "ATTENDANCE_EXCEPTION" }, orderBy: { createdAt: "desc" }, select: { details: true } } } } } }),
     ]);
     if (pendingLeave) blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: pending leave/cancellation request affects the period.`);
     if (pendingCorrection) blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: pending attendance correction affects the period.`);
-    if (openException) blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: unresolved attendance exception affects the period.`);
     if (item.sourceAttendanceSummaryId) {
-      const summary = await tx.monthlyAttendanceSummary.findUnique({ where: { id: item.sourceAttendanceSummaryId }, select: { version: true, status: true, calculationStatus: true, approvedAt: true, configurationSnapshot: true } });
+      const summary = await tx.monthlyAttendanceSummary.findUnique({ where: { id: item.sourceAttendanceSummaryId }, select: { version: true, status: true, calculationStatus: true, approvedAt: true, configurationSnapshot: true, result: true } });
+      const summaryResult = payrollJsonObject(summary?.result);
+      const monthlyPolicy = payrollJsonObject(summaryResult.monthlyPolicy);
+      const weeklyOffDates = new Set(Array.isArray(monthlyPolicy.weeklyOffDates) ? monthlyPolicy.weeklyOffDates.filter((date): date is string => typeof date === "string") : []);
+      const reviewExceptions = unresolvedExceptions.map((exception) => {
+        const exceptionDate = exception.attendance?.attendanceDate ? dayKey(exception.attendance.attendanceDate) : dayKey(attendanceDateValue(exception.createdAt));
+        return { employeeId: exception.employeeId, type: exception.type, attendanceId: exception.attendanceId, attendanceDate: exception.attendance?.attendanceDate ? exceptionDate : null, selectedDate: exceptionDate, isWeeklyOff: weeklyOffDates.has(exceptionDate), outcome: exception.attendance ? weeklyOffOutcomeFromEvents(exception.attendance.events) : null };
+      });
+      const openException = blockingMonthlyReviewExceptions(reviewExceptions, item.employeeId).length;
+      if (openException) blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: ${openException} unresolved attendance exception(s) affect the period.`);
       if (!summary || summary.version !== item.sourceAttendanceVersion) blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: source attendance summary is stale.`);
       else if (summary.status !== AttendanceSummaryStatus.LOCKED || summary.approvedAt === null || summary.calculationStatus !== "READY") blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: source attendance is not approved and locked.`);
       else if (!attendanceConfigurationMatchesSnapshot(summary.configurationSnapshot, currentConfig)) blockers.push(`${String(payrollJsonObject(item.employeeSnapshot).employeeCode)}: attendance configuration changed.`);

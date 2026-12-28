@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { aggregateAttendanceDays, attendanceConfigurationMatchesSnapshot, calculateAttendanceDay, chargeableMinutes, formatMoney, getAttendanceCalculationConfig, summaryTransitionError } from "./attendance-calculation.ts";
+import { aggregateAttendanceDays, attendanceConfigurationMatchesSnapshot, attendancePolicyVersionForDate, calculateAttendanceDay, chargeableMinutes, formatMoney, getAttendanceCalculationConfig, summaryTransitionError } from "./attendance-calculation.ts";
 import { monthlyWorkingDayPolicy } from "./monthly-working-days.ts";
+import { automaticCheckoutEligibility, canReconcileAutomaticCheckout, scheduledShiftEnd } from "./automatic-checkout-policy.ts";
 
 const config = { monthlyFixedSalary: 21000, salaryDivisor: 26, payableWorkingMinutes: 540, breakMinutes: 0, latePolicy: "NONE", earlyDeparturePolicy: "NONE", earlyDepartureEnabled: true, partialDayTimeDeductionPolicy: "BLOCK", halfDayMinimumMinutes: 240, fullDayMinimumMinutes: 480, overtimeThresholdMinutes: 0, overtimeRequiresApproval: true, weeklyOffPaid: true, blockers: [] };
 function input({ checkIn = "11:00", checkOut = "20:00", date = "2026-12-07", exception = false } = {}) {
@@ -168,9 +169,111 @@ test("each full divisor's completed month earns exactly the configured fixed sal
   }
 });
 
+test("zero payable days and zero earned salary remain review eligible when there are no blockers", () => {
+  const monthConfig = { ...config, salaryDivisor: 27 };
+  const days = Array.from({ length: 31 }, (_, index) => {
+    const date = `2026-12-${String(index + 1).padStart(2, "0")}`;
+    return calculateAttendanceDay({ ...input({ date }), attendance: null }, monthConfig);
+  });
+  const result = aggregateAttendanceDays(days, monthConfig);
+  assert.equal(result.totals.paidDays, 0);
+  assert.equal(result.salary.estimatedEarnedFixedSalary, "0.00000000");
+  assert.deepEqual(result.blockers, []);
+  assert.equal(summaryTransitionError("CALCULATED", "READY", "review"), null);
+});
+
 test("late deductions use the dynamic month divisor", () => {
   const day = calculateAttendanceDay(input({ checkIn: "11:10" }), { ...config, salaryDivisor: 27 });
   assert.equal(formatMoney(day.lateDeduction), "14.40");
+});
+
+test("automatic-checkout policy treats a verified late check-in as one day and deducts only chargeable minutes", () => {
+  const dayInput = input({ date: "2026-12-07", checkIn: "11:40", checkOut: "20:00" });
+  dayInput.weeklyOffDay = "SUNDAY";
+  dayInput.shift.gracePeriodMinutes = 30;
+  dayInput.attendance.shiftGracePeriodMinutesSnapshot = 30;
+  dayInput.attendance.checkOutAt = new Date("2026-12-07T20:00:00+05:30");
+  dayInput.attendance.checkoutSource = "SYSTEM_AUTO_CHECKOUT";
+  dayInput.policyVersion = "CHECK_IN_LATE_DEDUCTION_V1";
+  const revised = calculateAttendanceDay(dayInput, { ...config, salaryDivisor: 27, latePolicy: "AFTER_GRACE_EXCESS" });
+  assert.equal(revised.status, "LATE");
+  assert.equal(revised.actualLateMinutes, 40);
+  assert.equal(revised.chargeableLateMinutes, 10);
+  assert.equal(revised.paidDayContribution, 1);
+  assert.equal(formatMoney(revised.lateDeduction), "14.40");
+  assert.equal(revised.earlyDepartureDeduction, "0.00000000");
+  assert.equal(revised.potentialOvertimeMinutes, null);
+  assert.equal(revised.checkoutSource, "SYSTEM_AUTO_CHECKOUT");
+  const totals = aggregateAttendanceDays([revised], { ...config, salaryDivisor: 27 });
+  assert.equal(totals.counts.presentDays, 1);
+  assert.equal(totals.totals.paidDays, 1);
+});
+
+test("automatic policy grace boundary and per-minute deduction examples follow the dynamic divisor", () => {
+  const cases = [["11:00", 0, "0.00"], ["11:30", 30, "0.00"], ["11:31", 31, "1.44"], ["12:00", 60, "43.21"]];
+  for (const [checkIn, expectedLate, expectedDeduction] of cases) {
+    const dayInput = input({ date: "2026-12-07", checkIn, checkOut: "20:00" });
+    dayInput.attendance.shiftGracePeriodMinutesSnapshot = 30;
+    dayInput.policyVersion = "CHECK_IN_LATE_DEDUCTION_V1";
+    const day = calculateAttendanceDay(dayInput, { ...config, salaryDivisor: 27, latePolicy: "AFTER_GRACE_EXCESS" });
+    assert.equal(day.actualLateMinutes, expectedLate);
+    assert.equal(formatMoney(day.lateDeduction), expectedDeduction);
+    assert.equal(day.paidDayContribution, 1);
+  }
+});
+
+test("automatic policy does not classify a current unfinished shift as absent or block it", () => {
+  const noCheckin = { ...input({ date: "2026-12-07", checkIn: null, checkOut: null }), attendance: null, policyVersion: "CHECK_IN_LATE_DEDUCTION_V1", nowDate: "2026-12-07", nowAt: new Date("2026-12-07T16:00:00+05:30") };
+  const missingCheckout = { ...input({ date: "2026-12-07", checkIn: "11:40", checkOut: null }), policyVersion: "CHECK_IN_LATE_DEDUCTION_V1", nowDate: "2026-12-07", nowAt: new Date("2026-12-07T16:00:00+05:30") };
+  assert.equal(calculateAttendanceDay(noCheckin, { ...config, salaryDivisor: 27 }).status, "IN_PROGRESS");
+  assert.equal(calculateAttendanceDay(missingCheckout, { ...config, salaryDivisor: 27 }).status, "IN_PROGRESS");
+  assert.equal(calculateAttendanceDay(missingCheckout, { ...config, salaryDivisor: 27 }).exception, null);
+  const missed = calculateAttendanceDay({ ...missingCheckout, nowAt: new Date("2026-12-08T08:31:00+05:30") }, { ...config, salaryDivisor: 27 });
+  assert.match(missed.exception, /automatic checkout has not been reconciled/);
+  const absent = calculateAttendanceDay({ ...noCheckin, nowAt: new Date("2026-12-07T20:01:00+05:30") }, { ...config, salaryDivisor: 27 });
+  assert.equal(absent.status, "ABSENT");
+  assert.equal(absent.paidDayContribution, 0);
+});
+
+test("automatic checkout uses saved Asia/Kolkata shift end including overnight shifts", () => {
+  const end = scheduledShiftEnd("2026-12-07", "11:00", "20:00");
+  assert.equal(end.toISOString(), "2026-12-07T14:30:00.000Z");
+  const overnightEnd = scheduledShiftEnd("2026-12-07", "21:00", "05:00");
+  assert.equal(overnightEnd.toISOString(), "2026-12-07T23:30:00.000Z");
+});
+
+test("automatic checkout eligibility requires check-in, saved schedule and no unresolved review work", () => {
+  const base = { date: "2026-12-07", checkInAt: new Date("2026-12-07T11:00:00+05:30"), shiftStartTime: "11:00", shiftEndTime: "20:00", now: new Date("2026-12-07T20:05:00+05:30"), isWeeklyOff: false, hasUnresolvedException: false, hasPendingCorrection: false };
+  assert.equal(automaticCheckoutEligibility(base).due, true);
+  assert.equal(automaticCheckoutEligibility({ ...base, now: new Date("2026-12-07T19:59:00+05:30") }).reason, "SHIFT_NOT_ENDED");
+  assert.equal(automaticCheckoutEligibility({ ...base, hasUnresolvedException: true }).reason, "UNRESOLVED_EXCEPTION");
+  assert.equal(automaticCheckoutEligibility({ ...base, hasPendingCorrection: true }).reason, "PENDING_CORRECTION");
+  assert.equal(automaticCheckoutEligibility({ ...base, isWeeklyOff: true }).reason, "WEEKLY_OFF_OUTCOME_REQUIRED");
+  assert.equal(automaticCheckoutEligibility({ ...base, shiftEndTime: null }).reason, "MISSING_SHIFT_SNAPSHOT");
+  assert.equal(automaticCheckoutEligibility({ ...base, checkInAt: null }).reason, "NO_CHECK_IN");
+  assert.equal(canReconcileAutomaticCheckout({ summaryStatus: "LOCKED", payrollFinalised: false }), false);
+  assert.equal(canReconcileAutomaticCheckout({ summaryStatus: "CALCULATED", payrollFinalised: true }), false);
+  assert.equal(canReconcileAutomaticCheckout({ summaryStatus: "CALCULATED", payrollFinalised: false }), true);
+});
+
+test("prospective policy date is versioned and obsolete duration or overtime settings do not block new policy", () => {
+  const names = ["HRMS_ATTENDANCE_POLICY_MODE", "HRMS_ATTENDANCE_POLICY_EFFECTIVE_FROM", "HRMS_PAYABLE_WORKING_MINUTES", "HRMS_LATE_CHARGE_POLICY", "HRMS_BREAK_MINUTES", "HRMS_EARLY_DEPARTURE_CHARGE_POLICY", "HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED", "HRMS_HALF_DAY_MINIMUM_MINUTES", "HRMS_FULL_DAY_MINIMUM_MINUTES", "HRMS_OVERTIME_THRESHOLD_MINUTES", "HRMS_OVERTIME_REQUIRES_APPROVAL", "HRMS_PUBLIC_HOLIDAYS_JSON", "HRMS_PUBLIC_HOLIDAY_PAID"];
+  const prior = names.map((name) => process.env[name]);
+  try {
+    process.env.HRMS_ATTENDANCE_POLICY_MODE = "CHECK_IN_AUTO_CHECKOUT";
+    process.env.HRMS_ATTENDANCE_POLICY_EFFECTIVE_FROM = "2027-01-01";
+    process.env.HRMS_PAYABLE_WORKING_MINUTES = "540";
+    process.env.HRMS_LATE_CHARGE_POLICY = "AFTER_GRACE_EXCESS";
+    process.env.HRMS_PUBLIC_HOLIDAYS_JSON = "[]";
+    process.env.HRMS_PUBLIC_HOLIDAY_PAID = "true";
+    for (const name of names.slice(4, 11)) delete process.env[name];
+    assert.equal(attendancePolicyVersionForDate("2026-12-31"), "LEGACY_DURATION_V1");
+    assert.equal(attendancePolicyVersionForDate("2027-01-01"), "CHECK_IN_LATE_DEDUCTION_V1");
+    const settings = getAttendanceCalculationConfig();
+    assert.equal(settings.blockers.some((message) => /break|half-day|full-day|early-departure|overtime/i.test(message)), false);
+  } finally {
+    names.forEach((name, index) => prior[index] === undefined ? delete process.env[name] : process.env[name] = prior[index]);
+  }
 });
 
 test("December 2026 MXT-EMP-002 scenario uses 27 days, zero weekly-off pay, and one paid-leave day", () => {
@@ -262,4 +365,7 @@ test("summary lifecycle blocks invalid transitions and blocked calculations", ()
   assert.equal(summaryTransitionError("CALCULATED", "READY", "approve"), "INVALID_TRANSITION");
   assert.equal(summaryTransitionError("LOCKED", "READY", "approve"), "LOCKED");
   assert.equal(summaryTransitionError("LOCKED", "READY", "reopen"), null);
+  assert.equal(summaryTransitionError("REVIEWED", "READY", "approve"), null);
+  assert.equal(summaryTransitionError("APPROVED", "READY", "lock"), null);
+  assert.equal(summaryTransitionError("LOCKED", "READY", "lock"), "LOCKED");
 });

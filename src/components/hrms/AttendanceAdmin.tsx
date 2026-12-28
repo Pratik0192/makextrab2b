@@ -18,6 +18,8 @@ type Row = {
     id: string;
     checkInAt: string | null;
     checkOutAt: string | null;
+    policyVersion: string | null;
+    checkoutSource: string | null;
     lateMinutes: number;
     status: string;
     weeklyOffOutcome: "ACCIDENTAL_NO_WORK" | "ACTUAL_WORK" | null;
@@ -83,6 +85,8 @@ type MonthData = {
       checkOutAt: string | null;
       lateMinutes: number;
       status: string;
+      policyVersion: string | null;
+      checkoutSource: string | null;
     }[];
   }[];
 };
@@ -370,7 +374,7 @@ export default function AttendanceAdmin() {
                         ) : (
                           <>
                             {row.attendance ? row.attendance.status : row.isWeeklyOff ? "Weekly off" : "Absent"}
-                            {row.attendance?.checkInAt && !row.attendance.checkOutAt && date !== day() ? " · Missing check-out" : ""}
+                            {row.attendance?.checkInAt && !row.attendance.checkOutAt && row.attendance.policyVersion !== "CHECK_IN_LATE_DEDUCTION_V1" && date !== day() ? " · Missing check-out" : ""}
                           </>
                         )}
                       </td>
@@ -379,6 +383,9 @@ export default function AttendanceAdmin() {
                       </td>
                       <td className="px-3 py-3">
                         {displayTime(row.attendance?.checkOutAt || null)}
+                        {row.attendance?.checkoutSource === "SYSTEM_AUTO_CHECKOUT" && <span className="block text-xs text-slate-500">System automatic checkout</span>}
+                        {row.attendance?.checkoutSource === "ADMIN_CORRECTION" && <span className="block text-xs text-slate-500">Administrator correction</span>}
+                        {row.attendance?.checkOutAt && !row.attendance.checkoutSource && <span className="block text-xs text-slate-500">Historical checkout · source not recorded</span>}
                       </td>
                       <td className="px-3 py-3">
                         {formatLateDuration(row.attendance?.lateMinutes || 0)}
@@ -504,6 +511,8 @@ export default function AttendanceAdmin() {
                               </td>
                               <td className="px-3 py-2">
                                 {displayTime(record.checkOutAt)}
+                                {record.checkoutSource === "SYSTEM_AUTO_CHECKOUT" && <span className="block text-xs text-slate-500">System automatic checkout</span>}
+                                {record.checkOutAt && !record.checkoutSource && <span className="block text-xs text-slate-500">Historical checkout · source not recorded</span>}
                               </td>
                               <td className="px-3 py-2">
                                 {formatLateDuration(record.lateMinutes)}

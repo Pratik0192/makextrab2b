@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import axios from "axios";
 import { attendanceDateKey, getSFaceCosineThreshold, passedSFaceThreshold, isValidAttendanceFaceUpload, getAttendanceFaceUploadError, ATTENDANCE_FORM_HEADERS } from "./attendance-policy.ts";
 import { attendanceDateForShift, formatLateDuration, isWeekDay, lateMinutesAtShift, validateShiftInput } from "./schedule.ts";
-import { isDependentMissingCheckoutException, isEffectiveAttendanceRecord, weeklyOffForDate, weeklyOffOutcomeFromEvents, weeklyOffOutcomeProtectionError, WEEKLY_OFF_OUTCOME_ACTION } from "./weekly-off-attendance.ts";
+import { blockingMonthlyReviewExceptions, isDependentMissingCheckoutException, isEffectiveAttendanceRecord, weeklyOffForDate, weeklyOffOutcomeFromEvents, weeklyOffOutcomeProtectionError, WEEKLY_OFF_OUTCOME_ACTION } from "./weekly-off-attendance.ts";
 
 function kolkata(date, time) {
   return new Date(`${date}T${time}:00+05:30`);
@@ -53,6 +53,14 @@ test("daily and monthly exception handling ignore only a dependent missing check
   assert.equal(isDependentMissingCheckoutException({ ...base, isWeeklyOff: false }), false);
   assert.equal(isDependentMissingCheckoutException({ ...base, outcome: null }), false);
   assert.equal(isDependentMissingCheckoutException({ ...base, attendanceDate: "2026-12-19" }), false);
+});
+
+test("monthly review shares accidental weekly-off exception rules and employee scope", () => {
+  const accidental = { employeeId: "anjana", type: "MISSING_CHECK_OUT", attendanceId: "a1", attendanceDate: "2026-12-20", selectedDate: "2026-12-20", isWeeklyOff: true, outcome: "ACCIDENTAL_NO_WORK" };
+  const independent = { ...accidental, type: "FACE_VERIFICATION_FAILURE", attendanceId: "a2", outcome: null };
+  const otherEmployee = { ...independent, employeeId: "pratik", type: "MISSING_CHECK_OUT" };
+  assert.deepEqual(blockingMonthlyReviewExceptions([accidental, independent, otherEmployee], "anjana"), [independent]);
+  assert.equal(blockingMonthlyReviewExceptions([accidental], "anjana").length, 0);
 });
 
 test("confirmed accidental weekly-off rows are excluded from effective attendance metrics without changing the source row", () => {

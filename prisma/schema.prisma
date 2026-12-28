@@ -154,6 +154,17 @@ enum AttendanceStatus {
   LATE
 }
 
+enum AttendancePolicyVersion {
+  LEGACY_DURATION_V1
+  CHECK_IN_LATE_DEDUCTION_V1
+}
+
+enum AttendanceCheckoutSource {
+  MANUAL
+  SYSTEM_AUTO_CHECKOUT
+  ADMIN_CORRECTION
+}
+
 enum AttendanceVerificationStatus {
   NOT_PERFORMED
   PASSED
@@ -164,6 +175,7 @@ enum AttendanceVerificationStatus {
 enum AttendanceEventType {
   CHECK_IN_SUCCESS
   CHECK_OUT_SUCCESS
+  SYSTEM_AUTO_CHECKOUT
   FACE_VERIFICATION_FAILED
   CAMERA_CAPTURE_FAILED
   DUPLICATE_ATTEMPT
@@ -1185,15 +1197,15 @@ model User {
 }
 
 model LoginAttempt {
-  id              String    @id @default(cuid())
-  userId          String?   @db.Uuid
-  user            User?     @relation("LoginAttemptUser", fields: [userId], references: [id], onDelete: SetNull)
-  emailHash       String    @db.VarChar(64)
-  outcome         String    @db.VarChar(20)
-  failureCategory String?   @db.VarChar(40)
-  requestId       String    @db.VarChar(64)
-  userAgent       String?   @db.VarChar(256)
-  createdAt       DateTime  @default(now())
+  id              String   @id @default(cuid())
+  userId          String?  @db.Uuid
+  user            User?    @relation("LoginAttemptUser", fields: [userId], references: [id], onDelete: SetNull)
+  emailHash       String   @db.VarChar(64)
+  outcome         String   @db.VarChar(20)
+  failureCategory String?  @db.VarChar(40)
+  requestId       String   @db.VarChar(64)
+  userAgent       String?  @db.VarChar(256)
+  createdAt       DateTime @default(now())
 
   @@index([createdAt])
   @@index([emailHash, createdAt])
@@ -1360,6 +1372,9 @@ model DailyAttendance {
   weeklyOffSnapshot               WeekDay?
   checkInAt                       DateTime?
   checkOutAt                      DateTime?
+  policyVersion                   AttendancePolicyVersion?
+  checkoutSource                  AttendanceCheckoutSource?
+  automaticCheckoutProcessedAt    DateTime?
   checkInVerificationStatus       AttendanceVerificationStatus    @default(NOT_PERFORMED)
   checkOutVerificationStatus      AttendanceVerificationStatus    @default(NOT_PERFORMED)
   lateMinutes                     Int                             @default(0)
@@ -1377,6 +1392,7 @@ model DailyAttendance {
   @@index([attendanceDate, status])
   @@index([employeeId, attendanceDate])
   @@index([checkOutAt, attendanceDate])
+  @@index([policyVersion, checkOutAt, attendanceDate])
 }
 
 model AttendanceEvent {
@@ -1529,8 +1545,8 @@ model MonthlyAttendanceSummaryAudit {
   id         String                   @id @default(cuid())
   summaryId  String
   summary    MonthlyAttendanceSummary @relation(fields: [summaryId], references: [id], onDelete: Restrict)
-  actorId    String                   @db.Uuid
-  actor      User                     @relation("AttendanceSummaryAuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  actorId    String?                  @db.Uuid
+  actor      User?                    @relation("AttendanceSummaryAuditActor", fields: [actorId], references: [id], onDelete: Restrict)
   action     String
   fromStatus AttendanceSummaryStatus?
   toStatus   AttendanceSummaryStatus?
