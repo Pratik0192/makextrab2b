@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 type Range = { from: Date; to: Date };
 type SeriesPoint = { date: string; leads: number; converted: number; invoiced: number };
-type ActivityItem = { id: string; kind: string; title: string; detail: string; actor: string; at: Date; href: string };
 
 function parseDate(value: string | null): Date | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -85,13 +84,11 @@ export async function GET(request: NextRequest) {
   try {
     const [
       totalLeads, newLeads, previousLeads, qualifiedLeads, convertedLeads, previousConvertedLeads, allConvertedLeads,
-      pipelineRows, priorityRows, totalCustomers, customers, orderRows,
+      pipelineRows, totalCustomers, customers, orderRows,
       invoiceSummary, invoiceCount, previousInvoiceSummary, payments, creditNotes, pendingInvoices, outstandingSummary,
-      activeProducts, activeWarehouses, stockSummary, lowStockRows,
-      followUps, recentLeads, recentOrders, recentInvoices,
-      executives, company, leadTrend, conversionTrend, invoiceTrend, topProducts,
-      leadActivities, assignments, orderEvents, deliveryEvents,
-      invoiceEvents, paymentEvents, creditEvents,
+      activeProducts, activeWarehouses, stockSummary, lowStockRows, movementRows, recentStockMovements,
+      followUps, recentLeads, recentOrders, recentInvoices, openDispatches, recentDispatches,
+      company, leadTrend, conversionTrend, invoiceTrend, topProducts,
     ] = await Promise.all([
       prisma.lead.count({ where: activeLead }),
       prisma.lead.count({ where: { ...activeLead, createdAt: { gte: range.from, lt: range.to } } }),
@@ -101,7 +98,6 @@ export async function GET(request: NextRequest) {
       prisma.customer.count({ where: { convertedFromLeadId: { not: null }, convertedAt: { gte: previous.from, lt: previous.to }, convertedFromLead: { mergedIntoLeadId: null } } }),
       prisma.lead.count({ where: { ...activeLead, stage: "CONVERTED" } }),
       prisma.lead.groupBy({ by: ["stage"], where: activeLead, _count: { _all: true } }),
-      prisma.lead.groupBy({ by: ["priority"], where: activeLead, _count: { _all: true } }),
       prisma.customer.count(),
       prisma.customer.count({ where: { createdAt: { gte: range.from, lt: range.to } } }),
       prisma.salesOrder.groupBy({ by: ["status"], where: { orderDate: { gte: range.from, lt: range.to }, status: { not: "CANCELLED" } }, _count: { _all: true } }),
@@ -123,11 +119,14 @@ export async function GET(request: NextRequest) {
           AND (b."quantityOnHand" - b."quantityReserved" - b."quantityBlocked") <= b."reorderLevel"
         ORDER BY ((b."quantityOnHand" - b."quantityReserved" - b."quantityBlocked") - b."reorderLevel") ASC, p."name" ASC LIMIT 6
       `, range),
+      prisma.stockLedger.groupBy({ by: ["movementType"], where: { createdAt: { gte: range.from, lt: range.to } }, _sum: { quantity: true }, _count: { _all: true } }),
+      prisma.stockLedger.findMany({ where: { createdAt: { gte: range.from, lt: range.to } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 6, select: { id: true, movementType: true, quantity: true, reference: true, createdAt: true, product: { select: { name: true, sku: true } }, warehouse: { select: { name: true } } } }),
       prisma.leadFollowUp.findMany({ where: { status: "PENDING", dueAt: { lte: new Date(now.getTime() + 14 * 86400000) }, lead: activeLead }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: 10, select: { id: true, dueAt: true, note: true, status: true, lead: { select: { id: true, referenceNumber: true, businessName: true } }, assignedTo: { select: { firstName: true, lastName: true } } } }),
       prisma.lead.findMany({ where: { createdAt: { gte: range.from, lt: range.to }, ...activeLead }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, referenceNumber: true, businessName: true, city: true, stage: true, source: true, createdAt: true } }),
       prisma.salesOrder.findMany({ where: { orderDate: { gte: range.from, lt: range.to }, status: { not: "CANCELLED" } }, orderBy: { orderDate: "desc" }, take: 5, select: { id: true, orderNumber: true, status: true, orderDate: true, totalAmount: true, customer: { select: { businessName: true } } } }),
       prisma.invoice.findMany({ where: { ...invoiceWhere(range), invoiceNumber: { not: null } }, orderBy: { issuedAt: "desc" }, take: 5, select: { id: true, invoiceNumber: true, status: true, issuedAt: true, grandTotal: true, customer: { select: { businessName: true } } } }),
-      prisma.user.findMany({ where: { role: "SALES_EXECUTIVE", isActive: true }, orderBy: [{ firstName: "asc" }, { lastName: "asc" }], take: 50, select: { id: true, firstName: true, lastName: true } }),
+      prisma.dispatch.count({ where: { status: "CONFIRMED", deliveryStatus: { in: ["NOT_DISPATCHED", "DISPATCHED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERY_FAILED"] } } }),
+      prisma.dispatch.findMany({ where: { createdAt: { gte: range.from, lt: range.to }, status: { not: "CANCELLED" } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 6, select: { id: true, reference: true, status: true, deliveryStatus: true, createdAt: true, warehouse: { select: { name: true } }, salesOrder: { select: { orderNumber: true, customer: { select: { businessName: true } } } } } }),
       prisma.companySettings.findUnique({ where: { id: "main" }, select: { legalBusinessName: true, tradeName: true, invoiceHeaderName: true } }),
       traceDashboardQuery("crm.leadTrend", prisma.$queryRaw<Array<{ date: string; count: bigint }>>`SELECT to_char(date_trunc(${bucket}, "createdAt" AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD') AS date, COUNT(*) AS count FROM "Lead" WHERE "mergedIntoLeadId" IS NULL AND "createdAt" >= ${range.from} AND "createdAt" < ${range.to} GROUP BY date ORDER BY date`, range),
       traceDashboardQuery("crm.conversionTrend", prisma.$queryRaw<Array<{ date: string; count: bigint }>>`SELECT to_char(date_trunc(${bucket}, c."convertedAt" AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD') AS date, COUNT(*) AS count FROM "Customer" c JOIN "Lead" l ON l.id = c."convertedFromLeadId" WHERE l."mergedIntoLeadId" IS NULL AND c."convertedFromLeadId" IS NOT NULL AND c."convertedAt" >= ${range.from} AND c."convertedAt" < ${range.to} GROUP BY date ORDER BY date`, range),
@@ -143,53 +142,13 @@ export async function GET(request: NextRequest) {
         WHERE i."status" IN ('ISSUED'::"InvoiceStatus", 'CREDIT_NOTED'::"InvoiceStatus") AND i."issuedAt" >= ${range.from} AND i."issuedAt" < ${range.to}
         GROUP BY COALESCE(ii."productName", p."name"), COALESCE(ii."sku", p."sku") ORDER BY quantity DESC, amount DESC LIMIT 7
       `, range),
-      prisma.leadActivity.findMany({ where: { createdAt: { gte: range.from, lt: range.to } }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, activityType: true, description: true, createdAt: true, lead: { select: { id: true, referenceNumber: true, businessName: true, mergedIntoLeadId: true } }, createdBy: { select: { firstName: true, lastName: true } } } }),
-      prisma.leadAssignment.findMany({ where: { createdAt: { gte: range.from, lt: range.to } }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, createdAt: true, lead: { select: { id: true, referenceNumber: true, businessName: true, mergedIntoLeadId: true } }, assignedTo: { select: { firstName: true, lastName: true } }, assignedBy: { select: { firstName: true, lastName: true } } } }),
-      prisma.salesOrderEvent.findMany({ where: { createdAt: { gte: range.from, lt: range.to } }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, action: true, createdAt: true, salesOrder: { select: { id: true, orderNumber: true, customer: { select: { businessName: true } } } }, actor: { select: { firstName: true, lastName: true } } } }),
-      prisma.deliveryStatusEvent.findMany({ where: { createdAt: { gte: range.from, lt: range.to } }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, previousStatus: true, newStatus: true, createdAt: true, dispatch: { select: { id: true, reference: true, salesOrder: { select: { id: true, customer: { select: { businessName: true } } } } } }, actor: { select: { firstName: true, lastName: true } } } }),
-      prisma.invoiceEvent.findMany({ where: { createdAt: { gte: range.from, lt: range.to } }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, action: true, createdAt: true, invoice: { select: { id: true, invoiceNumber: true, customer: { select: { businessName: true } } } }, actor: { select: { firstName: true, lastName: true } } } }),
-      prisma.invoicePaymentEvent.findMany({ where: { createdAt: { gte: range.from, lt: range.to } }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, action: true, createdAt: true, payment: { select: { status: true, invoice: { select: { id: true, invoiceNumber: true, customer: { select: { businessName: true } } } } } }, actor: { select: { firstName: true, lastName: true } } } }),
-      prisma.creditNoteEvent.findMany({ where: { createdAt: { gte: range.from, lt: range.to } }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, action: true, createdAt: true, creditNote: { select: { id: true, creditNoteNumber: true, invoice: { select: { customer: { select: { businessName: true } } } } } }, actor: { select: { firstName: true, lastName: true } } } }),
     ]);
-
-    const execIds = executives.map((executive) => executive.id);
-    const execRows = execIds.length ? await traceDashboardQuery("sales.executivePerformance", prisma.$queryRaw<Array<{ id: string; leads: bigint; converted: bigint; orders: bigint; invoiced: Prisma.Decimal }>>`
-      SELECT u.id,
-        (SELECT COUNT(*) FROM "Lead" l LEFT JOIN "Customer" c ON c."convertedFromLeadId" = l.id
-          WHERE l."mergedIntoLeadId" IS NULL AND (
-            CASE WHEN l.stage = 'CONVERTED'::"LeadStage" AND EXISTS (SELECT 1 FROM "LeadAssignment" la WHERE la."leadId" = l.id)
-              THEN (SELECT la."assignedToId" FROM "LeadAssignment" la WHERE la."leadId" = l.id AND la."createdAt" <= c."convertedAt" ORDER BY la."createdAt" DESC, la.id DESC LIMIT 1)
-              ELSE l."assignedToId" END
-          ) = u.id) AS leads,
-        (SELECT COUNT(*) FROM "Customer" c JOIN "Lead" l ON l.id = c."convertedFromLeadId"
-          WHERE c."convertedFromLeadId" IS NOT NULL AND l."mergedIntoLeadId" IS NULL AND (
-            CASE WHEN EXISTS (SELECT 1 FROM "LeadAssignment" la WHERE la."leadId" = l.id)
-              THEN (SELECT la."assignedToId" FROM "LeadAssignment" la WHERE la."leadId" = l.id AND la."createdAt" <= c."convertedAt" ORDER BY la."createdAt" DESC, la.id DESC LIMIT 1)
-              ELSE l."assignedToId" END
-          ) = u.id) AS converted,
-        (SELECT COUNT(*) FROM "SalesOrder" so WHERE so."assignedSalesExecutiveId" = u.id AND so.status = 'CONFIRMED'::"SalesOrderStatus" AND so."orderDate" >= ${range.from} AND so."orderDate" < ${range.to}) AS orders,
-        (SELECT COALESCE(SUM(i."grandTotal"), 0) FROM "Invoice" i JOIN "SalesOrder" so ON so.id = i."salesOrderId" WHERE so."assignedSalesExecutiveId" = u.id AND i.status IN ('ISSUED'::"InvoiceStatus", 'CREDIT_NOTED'::"InvoiceStatus") AND i."issuedAt" >= ${range.from} AND i."issuedAt" < ${range.to}) AS invoiced
-      FROM "User" u
-      WHERE u.role = 'SALES_EXECUTIVE'::"UserRole" AND u."isActive" = true
-      ORDER BY u."firstName" ASC, u."lastName" ASC, u.id ASC LIMIT 50
-    `, range) : [];
 
     const dateKey = (date: string) => date;
     const pointMap = new Map<string, SeriesPoint>();
     for (const row of leadTrend) pointMap.set(dateKey(row.date), { date: dateKey(row.date), leads: Number(row.count), converted: 0, invoiced: 0 });
     for (const row of conversionTrend) { const key = dateKey(row.date); const point = pointMap.get(key) ?? { date: key, leads: 0, converted: 0, invoiced: 0 }; point.converted = Number(row.count); pointMap.set(key, point); }
     for (const row of invoiceTrend) { const key = dateKey(row.date); const point = pointMap.get(key) ?? { date: key, leads: 0, converted: 0, invoiced: 0 }; point.invoiced = asNumber(row.amount); pointMap.set(key, point); }
-
-    const activities: ActivityItem[] = [
-      ...recentLeads.map((item) => ({ id: `created-${item.id}`, kind: "lead", title: "New lead created", detail: `${item.referenceNumber} · ${item.businessName}`, actor: item.source === "WEBSITE" ? "Website enquiry" : `Source: ${item.source.replaceAll("_", " ").toLowerCase()}`, at: item.createdAt, href: `/admin/leads/${item.id}` })),
-      ...leadActivities.filter((item) => !item.lead.mergedIntoLeadId).map((item) => ({ id: `lead-${item.id}`, kind: "lead", title: item.description, detail: `${item.lead.referenceNumber} · ${item.lead.businessName}`, actor: actorName(item.createdBy), at: item.createdAt, href: `/admin/leads/${item.lead.id}` })),
-      ...assignments.filter((item) => !item.lead.mergedIntoLeadId).map((item) => ({ id: `assign-${item.id}`, kind: "assignment", title: `Lead assigned to ${actorName(item.assignedTo)}`, detail: `${item.lead.referenceNumber} · ${item.lead.businessName}`, actor: actorName(item.assignedBy), at: item.createdAt, href: `/admin/leads/${item.lead.id}` })),
-      ...orderEvents.map((item) => ({ id: `order-${item.id}`, kind: "order", title: item.action.replaceAll("_", " ").toLowerCase(), detail: `${item.salesOrder.orderNumber} · ${item.salesOrder.customer.businessName}`, actor: actorName(item.actor), at: item.createdAt, href: `/admin/orders/${item.salesOrder.id}` })),
-      ...deliveryEvents.map((item) => ({ id: `dispatch-${item.id}`, kind: "dispatch", title: `Dispatch moved to ${item.newStatus.replaceAll("_", " ").toLowerCase()}`, detail: `${item.dispatch.reference} · ${item.dispatch.salesOrder.customer.businessName}`, actor: actorName(item.actor), at: item.createdAt, href: `/admin/warehouse/orders/${item.dispatch.salesOrder.id}` })),
-      ...invoiceEvents.map((item) => ({ id: `invoice-${item.id}`, kind: "invoice", title: item.action.replaceAll("_", " ").toLowerCase(), detail: `${item.invoice.invoiceNumber ?? "Invoice draft"} · ${item.invoice.customer.businessName}`, actor: actorName(item.actor), at: item.createdAt, href: `/admin/invoices/${item.invoice.id}` })),
-      ...paymentEvents.map((item) => ({ id: `payment-${item.id}`, kind: "payment", title: item.action.replaceAll("_", " ").toLowerCase(), detail: `${item.payment.invoice.invoiceNumber ?? "Invoice"} · ${item.payment.invoice.customer.businessName}`, actor: actorName(item.actor), at: item.createdAt, href: `/admin/invoices/${item.payment.invoice.id}` })),
-      ...creditEvents.map((item) => ({ id: `credit-${item.id}`, kind: "credit", title: item.action.replaceAll("_", " ").toLowerCase(), detail: `${item.creditNote.creditNoteNumber ?? "Credit note"} · ${item.creditNote.invoice.customer.businessName}`, actor: actorName(item.actor), at: item.createdAt, href: `/admin/credit-notes/${item.creditNote.id}` })),
-    ].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 12);
 
     const invoiced = asNumber(invoiceSummary._sum?.grandTotal);
     const collected = asNumber(payments._sum?.amount);
@@ -199,14 +158,6 @@ export async function GET(request: NextRequest) {
     const blocked = stockSummary._sum.quantityBlocked ?? 0;
     const orderCounts = Object.fromEntries(orderRows.map((row) => [row.status, row._count._all]));
     const pipeline = Object.fromEntries(pipelineRows.map((row) => [row.stage, row._count._all]));
-    const priorities = Object.fromEntries(priorityRows.map((row) => [row.priority, row._count._all]));
-    const execById = new Map(execRows.map((row) => [row.id, row]));
-    const executivePerformance = executives.map((executive) => {
-      const row = execById.get(executive.id);
-      const leads = Number(row?.leads ?? 0);
-      const converted = Number(row?.converted ?? 0);
-      return { id: executive.id, name: `${executive.firstName} ${executive.lastName}`.trim(), leads, converted, conversionRate: leads ? converted / leads * 100 : 0, orders: Number(row?.orders ?? 0), invoiced: asNumber(row?.invoiced) };
-    }).sort((a, b) => b.invoiced - a.invoiced || b.orders - a.orders || b.converted - a.converted || a.name.localeCompare(b.name));
     const companyName = company?.invoiceHeaderName ?? company?.tradeName ?? company?.legalBusinessName ?? "";
     const isDemoData = /demo|test only/i.test(companyName);
 
@@ -222,21 +173,20 @@ export async function GET(request: NextRequest) {
         outstanding: { amount: asNumber(outstandingSummary._sum?.outstandingAmount), invoices: pendingInvoices },
         creditNotes: { amount: credited, count: creditNotes._count._all },
       },
-      crm: { pipeline, priorities, conversionRate: totalLeads ? allConvertedLeads / totalLeads * 100 : 0, trend: [...pointMap.values()].sort((a, b) => a.date.localeCompare(b.date)) },
+      crm: { pipeline, conversionRate: totalLeads ? allConvertedLeads / totalLeads * 100 : 0, trend: [...pointMap.values()].sort((a, b) => a.date.localeCompare(b.date)) },
       orders: orderCounts,
       sales: {
-        trend: [...pointMap.values()].filter((point) => point.invoiced || point.leads || point.converted),
+        trend: [...pointMap.values()].filter((point) => point.invoiced > 0),
         topProducts: topProducts.map((row) => ({ name: row.name, sku: row.sku, quantity: Number(row.quantity), amount: asNumber(row.amount) })),
-        executives: executivePerformance,
       },
-      inventory: { activeProducts, activeWarehouses, onHand, reserved, blocked, available: onHand - reserved - blocked, lowStock: lowStockRows.map((item) => ({ ...item, available: Number(item.available), reorderLevel: Number(item.reorderLevel) })) },
+      inventory: { activeProducts, activeWarehouses, onHand, reserved, blocked, available: onHand - reserved - blocked, lowStock: lowStockRows.map((item) => ({ ...item, available: Number(item.available), reorderLevel: Number(item.reorderLevel) })), movements: movementRows.map((item) => ({ movementType: item.movementType, quantity: item._sum.quantity ?? 0, count: item._count._all })), recentMovements: recentStockMovements },
       followUps: followUps.map((item) => ({ ...item, assignee: actorName(item.assignedTo), overdue: item.dueAt < now, href: `/admin/leads/${item.lead.id}` })),
-      activity: activities,
       recent: {
         leads: recentLeads,
         orders: recentOrders.map((item) => ({ ...item, totalAmount: asNumber(item.totalAmount) })),
         invoices: recentInvoices.map((item) => ({ ...item, grandTotal: asNumber(item.grandTotal) })),
       },
+      dispatches: { open: openDispatches, recent: recentDispatches },
     });
   } catch (error) {
     logDashboardFailure("data_load", error, range);

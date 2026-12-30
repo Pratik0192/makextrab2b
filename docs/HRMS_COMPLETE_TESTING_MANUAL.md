@@ -69,9 +69,12 @@ Do not print or paste `.env` contents. Have the environment owner confirm, witho
 | Private employee files | `CLOUDINARY_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_SECRET_KEY` |
 | Employee face enrollment and attendance | `HRMS_BIOMETRIC_ENCRYPTION_KEY`, `HRMS_FACE_MANUAL_REVIEW_ENABLED`, `HRMS_FACE_MATCH_THRESHOLD`, `HRMS_FACE_LIVENESS_THRESHOLD`, `HRMS_FACE_RAW_RETENTION_DAYS`, `HRMS_FACE_MODEL_DIR`, `HRMS_SFACE_COSINE_THRESHOLD` |
 | Attendance/payroll policy | `HRMS_FIXED_MONTHLY_SALARY`, `HRMS_PAYABLE_WORKING_MINUTES`, `HRMS_BREAK_MINUTES`, `HRMS_LATE_CHARGE_POLICY`, `HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED`, `HRMS_EARLY_DEPARTURE_CHARGE_POLICY`, `HRMS_HALF_DAY_MINIMUM_MINUTES`, `HRMS_FULL_DAY_MINIMUM_MINUTES`, `HRMS_OVERTIME_THRESHOLD_MINUTES`, `HRMS_OVERTIME_REQUIRES_APPROVAL`, `HRMS_PUBLIC_HOLIDAYS_JSON`, `HRMS_PUBLIC_HOLIDAY_PAID` |
+| Automatic checkout scheduler | `HRMS_AUTO_CHECKOUT_CRON_SECRET`, optional `HRMS_SCHEDULER_BASE_URL`, optional `HRMS_AUTO_CHECKOUT_INTERVAL_MS` |
 | Payments and PDF, where applicable | `HRMS_ALLOW_PARTIAL_PAYROLL_PAYMENTS`, `PUPPETEER_EXECUTABLE_PATH`, `PUPPETEER_NO_SANDBOX` |
 
 Values, allowed ranges, and feature availability are deployment-specific. In particular, do not set a guessed SFace threshold or substitute the separate face-enrollment threshold. If a required value/model is missing, record the case as Blocked and ask the environment owner. Treat `.env.example` as a file to review carefully; do not copy credential-like values into a real environment.
+
+The automatic checkout scheduler is a separate Node process. On Windows, start the app with `npm run dev` in one terminal and `npm run hrms:scheduler` in a second terminal. The scheduler loads the root `.env`, calls the protected endpoint immediately and then at its interval; use `Ctrl+C` to stop it. `npm run hrms:scheduler:once` performs one eligible reconciliation without bypassing shift-end checks. Production Linux cron guidance, timeout/retry behavior, and the MXT-EMP-002 expected checkout/deduction scenario are documented in [HRMS Attendance Policy Revision](./HRMS-ATTENDANCE-POLICY-REVISION.md). Do not move to payroll approval/finalisation during the current attendance regression pass.
 
 ### 2.3 Browser, camera, and private storage
 

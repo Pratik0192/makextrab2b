@@ -66,13 +66,82 @@ Expected response: `ok`, `examined`, `closed`, and `skipped` counts. Repeating t
 
 ## Scheduler configuration and operations
 
-No recurring scheduler was present in this Next.js repository, so the route is not automatically scheduled by this code change. Configure the deployment platform or an approved external scheduler to POST to:
+The repository now includes a standalone Node.js scheduler. It calls the protected endpoint only; eligibility, checkout timestamps, idempotency, audit history and database writes remain in `reconcileAutomaticCheckouts`.
+
+### Local Windows development
+
+Keep the Next.js app and scheduler in separate PowerShell terminals. The npm script loads the root `.env` using Node's native `--env-file-if-exists` support. Set or confirm these server-side variables without pasting their values into tickets or logs:
+
+```dotenv
+HRMS_AUTO_CHECKOUT_CRON_SECRET=<existing-long-random-secret>
+HRMS_SCHEDULER_BASE_URL=http://localhost:3000
+HRMS_AUTO_CHECKOUT_INTERVAL_MS=60000
+```
+
+`HRMS_SCHEDULER_BASE_URL` is optional; when absent, the script uses `NEXT_PUBLIC_API_BASE_URL`, then `http://localhost:3000`. The interval defaults to 60000 ms and accepts integer values from 1000 through 86400000 ms. The request timeout is 15000 ms.
+
+Terminal 1:
+
+```powershell
+npm run dev
+```
+
+Terminal 2:
+
+```powershell
+npm run hrms:scheduler
+```
+
+The scheduler reconciles once immediately, then every configured interval. Use `Ctrl+C` to stop it. For one safe reconciliation request:
+
+```powershell
+npm run hrms:scheduler:once
+```
+
+Both commands call the same bearer-protected API and never connect directly to PostgreSQL. The one-time command still observes saved shift-end eligibility; it does not simulate time or close attendance early. A successful response uses the endpoint's actual `examined`, `closed`, and `skipped` counts. No attendance rows eligible for closure is a normal successful result with `Processed: 0`.
+
+### Production Linux VPS
+
+Configure a system cron entry on the VPS, independently of browsers and the Next.js process. Keep the secret in a root-readable environment file or the VPS secret manager, and use a lock to avoid overlapping curl runs. Example (replace the host and protected secret-file path):
+
+```cron
+* * * * * flock -n /run/lock/hrms-auto-checkout.lock curl --config /etc/makextra/hrms-auto-checkout.curlrc >> /var/log/makextra/hrms-auto-checkout.log 2>&1
+```
+
+Example contents of the protected curl config file (replace placeholders on the VPS):
+
+```text
+url = "https://<application-host>/api/hrms/attendance/auto-checkout"
+request = "POST"
+header = "Authorization: Bearer <production-secret>"
+max-time = 20
+fail
+silent
+show-error
+write-out = "\\nHTTP %{http_code}\\n"
+```
+
+Restrict it to the cron account (for example mode `0600`) so the secret is not placed in the process command line. Use restrictive ownership and permissions for the log too. Verify the cron service is enabled at boot, check the log and HTTP result after deployment, and alert on repeated non-2xx responses. `flock` prevents concurrent cron invocations on that VPS. The endpoint's transaction and idempotency protections remain the final concurrency safeguards. If the app or scheduler is unavailable at shift end, the next successful run catches up on eligible overdue records. Do not configure production infrastructure as part of local testing.
+
+### Error handling and recovery
+
+Missing/invalid URL, interval, or secret fails preflight before scheduling. HTTP 401 is reported as an authentication configuration error without printing the secret. Network errors, timeouts, HTTP failures, and malformed successful responses are reported without logging tokens, database details, employee data, or response payloads. The running scheduler suppresses duplicate consecutive error lines and retries on the next interval; successful reconciliation clears that suppression. A request timeout is 15 seconds. Shutdown clears the interval and aborts any in-flight client request. If the server already began handling a request, the server-side idempotency and compare-and-set remain authoritative.
+
+### Environment variable compatibility review
+
+For `CHECK_IN_AUTO_CHECKOUT`, the active values are `HRMS_FIXED_MONTHLY_SALARY`, `HRMS_PAYABLE_WORKING_MINUTES`, `HRMS_LATE_CHARGE_POLICY` (must be `AFTER_GRACE_EXCESS`), `HRMS_PUBLIC_HOLIDAYS_JSON`, and `HRMS_PUBLIC_HOLIDAY_PAID`. The grace minutes are read from the saved shift snapshot. Salary divisor is computed from the employee's effective weekly-off calendar for the month; `HRMS_SALARY_DIVISOR=26` is ignored and does not override the dynamic divisor. Weekly offs contribute zero payable days, so `HRMS_WEEKLY_OFF_PAID=true` is ignored by attendance calculation.
+
+`HRMS_BREAK_MINUTES`, `HRMS_EARLY_DEPARTURE_DEDUCTION_ENABLED`, `HRMS_EARLY_DEPARTURE_CHARGE_POLICY`, `HRMS_HALF_DAY_MINIMUM_MINUTES`, `HRMS_FULL_DAY_MINIMUM_MINUTES`, `HRMS_OVERTIME_THRESHOLD_MINUTES`, and `HRMS_OVERTIME_REQUIRES_APPROVAL` remain legacy-duration policy inputs. The revised policy does not use them to reduce pay for duration, charge early departures, or award overtime. They remain available for recalculating legacy-version rows. Keep them stable until all legacy attendance needing recalculation is resolved. Removing or changing them can block or change legacy recalculation; it does not alter existing locked snapshots by itself. The application's `.env` was not edited; scheduler settings were appended to the existing ignored `.env.example` without changing its existing contents.
+
+### Attendance scenario retest
+
+For MXT-EMP-002 on 30 Dec 2026, verify check-in at 12:56:05 PM is recorded as 116 actual late minutes, with 86 chargeable after the 30-minute saved shift grace. Do not run the scheduler before the saved 8:00 PM shift end. After 8:00 PM, run `npm run hrms:scheduler:once` or wait for the recurring scheduler. Verify `closed` reflects the endpoint response, then check the attendance page for effective checkout 8:00 PM and source `SYSTEM_AUTO_CHECKOUT`. Recalculate the unlocked December summary through [Admin attendance](http://localhost:3000/admin/hrms/attendance). The expected late deduction is ₹123.87 using ₹21,000 / divisor 27 / 540 payable minutes × 86 chargeable minutes. With the existing approved paid leave day, expected payable days are 2. Do not approve, lock, or finalize payroll as part of this test.
+
+The legacy direct PowerShell endpoint call remains available for diagnosis. No recurring scheduler was previously present; production must still be configured by its deployment owner.
+
+The endpoint URL for external production schedulers is:
 
 `https://<application-host>/api/hrms/attendance/auto-checkout`
-
-Send `Authorization: Bearer <HRMS_AUTO_CHECKOUT_CRON_SECRET>`. Run at a short interval (for example every 5 minutes) so missed runs catch up on the next successful execution. Keep the secret in the scheduler's secret store. The application also reconciles overdue eligible rows before an admin requests a daily attendance register or monthly calculation. Do not treat the scheduler as operational until a deployment owner configures it and verifies a successful response.
-
-Monitor HTTP status and the returned counts. A reconciliation failure returns 500 and does not report success; a subsequent run safely retries. Monthly attendance calculation stops with a clear 503 if reconciliation fails, preventing a summary from being calculated on stale checkout state.
 
 ## Regression examples
 

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
 import { attendanceDateValue, ATTENDANCE_TIME_ZONE } from "@/lib/hrms/attendance-policy";
+import { isWeeklyOffOn } from "@/lib/hrms/schedule";
+import { isEffectiveAttendanceRecord, weeklyOffForDate, weeklyOffOutcomeFromEvents } from "@/lib/hrms/weekly-off-attendance";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" };
@@ -21,7 +23,7 @@ export async function GET(request: NextRequest) {
     prisma.employeeExit.count({ where: { status: { not: "COMPLETED" } } }),
     prisma.employee.count({ where: { archivedAt: { not: null } } }),
     prisma.employee.findMany({ where: { status: "ACTIVE", archivedAt: null, exit: null, joiningDate: { lte: today } }, select: { id: true } }),
-    prisma.dailyAttendance.findMany({ where: { attendanceDate: today, employee: { status: "ACTIVE", archivedAt: null, exit: null } }, select: { employeeId: true, lateMinutes: true } }),
+    prisma.dailyAttendance.findMany({ where: { attendanceDate: today, employee: { status: "ACTIVE", archivedAt: null, exit: null, joiningDate: { lte: today } } }, select: { employeeId: true, lateMinutes: true, weeklyOffSnapshot: true, events: { where: { eventType: "ATTENDANCE_EXCEPTION" }, orderBy: { createdAt: "desc" }, select: { details: true } }, employee: { select: { history: { orderBy: [{ effectiveDate: "asc" }, { createdAt: "asc" }], select: { effectiveDate: true, createdAt: true, previousWeeklyOffDay: true, newWeeklyOffDay: true } } } } } }),
     prisma.leaveApplication.findMany({ where: { status: { in: ["APPROVED", "CANCELLATION_REQUESTED"] }, startDate: { lte: today }, endDate: { gte: today } }, select: { employeeId: true, approvedContributions: true } }),
     prisma.attendanceCorrectionRequest.count({ where: { status: "PENDING" } }),
     prisma.leaveApplication.count({ where: { status: "PENDING" } }),
@@ -30,10 +32,14 @@ export async function GET(request: NextRequest) {
 
   const activeEmployeeIds = new Set(employees.map((employee) => employee.id));
   const onLeaveIds = new Set(approvedLeave.filter((item) => activeEmployeeIds.has(item.employeeId) && Array.isArray(item.approvedContributions) && item.approvedContributions.some((contribution) => contribution && typeof contribution === "object" && "date" in contribution && contribution.date === dateKey)).map((item) => item.employeeId));
+  const effectiveAttendance = attendance.filter((record) => {
+    const weeklyOff = weeklyOffForDate(dateKey, record.employee.history, record.weeklyOffSnapshot);
+    return isEffectiveAttendanceRecord({ isWeeklyOff: isWeeklyOffOn(today, weeklyOff), outcome: weeklyOffOutcomeFromEvents(record.events) });
+  });
   const attendanceCounts = {
-    present: attendance.length,
+    present: effectiveAttendance.length,
     onLeave: onLeaveIds.size,
-    late: attendance.filter((record) => record.lateMinutes > 0).length,
+    late: effectiveAttendance.filter((record) => record.lateMinutes > 0).length,
     absent: null,
   };
 

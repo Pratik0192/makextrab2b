@@ -1,1591 +1,253 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
-  Activity,
-  AlertTriangle,
-  ArrowDownRight,
-  ArrowRight,
-  ArrowUpRight,
-  Boxes,
-  BriefcaseBusiness,
-  CalendarDays,
-  CheckCircle2,
-  ChevronDown,
-  Clock3,
-  FileText,
-  HandCoins,
-  IndianRupee,
-  Layers3,
-  Package,
-  RefreshCw,
-  ShoppingCart,
-  Target,
-  Users,
-  Wallet,
+  Activity, AlertCircle, ArrowDownRight, ArrowRight, ArrowUpRight, BriefcaseBusiness,
+  CalendarDays, CheckCircle2, ChevronDown, Clock3, ContactRound, Package,
+  RefreshCw, ReceiptText, ShoppingCart, Users, Warehouse,
 } from "lucide-react";
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
+  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
+  ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import api from "@/lib/axios";
 import { toast } from "sonner";
 
-type LowStockRow = {
-  id: string;
-  productName: string;
-  sku: string;
-  warehouseName: string;
-  available: number;
-  reorderLevel: number;
-};
-type ExecutiveRow = {
-  id: string;
-  name: string;
-  leads: number;
-  converted: number;
-  conversionRate: number;
-  orders: number;
-  invoiced: number;
-};
-type ProductRow = {
-  name: string;
-  sku: string;
-  quantity: number;
-  amount: number;
-};
-type FollowUpRow = {
-  id: string;
-  dueAt: string;
-  note: string;
-  status: string;
-  lead: { id: string; referenceNumber: string; businessName: string };
-  assignee: string;
-  overdue: boolean;
-  href: string;
-};
-type ActivityRow = {
-  id: string;
-  kind: string;
-  title: string;
-  detail: string;
-  actor: string;
-  at: string;
-  href: string;
-};
-type RecentLeadRow = {
-  id: string;
-  referenceNumber: string;
-  businessName: string;
-  city: string;
-  stage: string;
-  createdAt: string;
-};
-type RecentOrderRow = {
-  id: string;
-  orderNumber: string;
-  status: string;
-  orderDate: string;
-  totalAmount: number;
-  customer: { businessName: string };
-};
-type RecentInvoiceRow = {
-  id: string;
-  invoiceNumber: string;
-  status: string;
-  issuedAt: string;
-  grandTotal: number;
-  customer: { businessName: string };
-};
-type RecentRow = {
-  id: string;
-  reference: string;
-  business: string;
-  status: string;
-  date: string;
-  amount?: number;
-};
-type DashboardData = {
+type TrendPoint = { date: string; leads: number; converted: number; invoiced: number };
+type RecentLead = { id: string; referenceNumber: string; businessName: string; city: string; stage: string; createdAt: string };
+type RecentOrder = { id: string; orderNumber: string; status: string; orderDate: string; totalAmount: number; customer: { businessName: string } };
+type RecentInvoice = { id: string; invoiceNumber: string | null; status: string; issuedAt: string; grandTotal: number; customer: { businessName: string } };
+type FollowUp = { id: string; dueAt: string; note: string; status: string; lead: { id: string; referenceNumber: string; businessName: string }; assignee: string; overdue: boolean; href: string };
+type BusinessData = {
   generatedAt: string;
+  range: { from: string; to: string };
   isDemoData: boolean;
   kpis: {
-    leads: {
-      total: number;
-      created: number;
-      previousCreated: number;
-      qualified: number;
-      converted: number;
-      previousConverted: number;
-    };
-    customers: number;
-    newCustomers: number;
-    confirmedOrders: number;
+    leads: { total: number; created: number; previousCreated: number; qualified: number; converted: number; previousConverted: number };
+    customers: number; newCustomers: number; confirmedOrders: number;
     invoiced: { amount: number; previousAmount: number; count: number };
     collected: { amount: number; count: number };
     outstanding: { amount: number | string; invoices: number };
     creditNotes: { amount: number; count: number };
   };
-  crm: {
-    pipeline: Record<string, number>;
-    priorities: Record<string, number>;
-    conversionRate: number;
-    trend: Array<{
-      date: string;
-      leads: number;
-      converted: number;
-      invoiced: number;
-    }>;
-  };
+  crm: { pipeline: Record<string, number>; conversionRate: number; trend: TrendPoint[] };
   orders: Record<string, number>;
-  sales: {
-    trend: Array<{
-      date: string;
-      leads: number;
-      converted: number;
-      invoiced: number;
-    }>;
-    topProducts: ProductRow[];
-    executives: ExecutiveRow[];
-  };
+  sales: { trend: TrendPoint[]; topProducts: Array<{ name: string; sku: string; quantity: number; amount: number }> };
   inventory: {
-    activeProducts: number;
-    activeWarehouses: number;
-    onHand: number;
-    reserved: number;
-    blocked: number;
-    available: number;
-    lowStock: LowStockRow[];
+    activeProducts: number; activeWarehouses: number; onHand: number; reserved: number; blocked: number; available: number;
+    lowStock: Array<{ id: string; productName: string; sku: string; warehouseName: string; available: number; reorderLevel: number }>;
+    movements: Array<{ movementType: string; quantity: number; count: number }>;
+    recentMovements: Array<{ id: string; movementType: string; quantity: number; reference: string | null; createdAt: string; product: { name: string; sku: string }; warehouse: { name: string } }>;
   };
-  followUps: FollowUpRow[];
-  activity: ActivityRow[];
-  recent: {
-    leads: RecentLeadRow[];
-    orders: RecentOrderRow[];
-    invoices: RecentInvoiceRow[];
-  };
+  followUps: FollowUp[];
+  recent: { leads: RecentLead[]; orders: RecentOrder[]; invoices: RecentInvoice[] };
+  dispatches: { open: number; recent: Array<{ id: string; reference: string; status: string; deliveryStatus: string; createdAt: string; warehouse: { name: string }; salesOrder: { orderNumber: string; customer: { businessName: string } } }> };
+};
+type HrmsData = {
+  stats: { total: number; active: number; onboarding: number; departments: number; designations: number; pendingExits: number; archived: number };
+  today: { date: string; present: number; onLeave: number; late: number; absent: number | null; absenceUnavailableReason: string; pendingCorrections: number; pendingLeave: number };
+  payroll: null | { id: string; month: string; status: string; employeesIncluded: number; calculatedEmployees: number; exceptions: number; calculatedNet: number; deductions: number; finalisedPayable: number; effectivePaid: number; outstanding: number };
 };
 
-const colors = [
-  "#9D174D",
-  "#C05B7B",
-  "#D9A1B1",
-  "#78675E",
-  "#A7A29E",
-  "#D5D0CB",
-  "#E7D9DD",
-  "#6E8192",
-  "#8F9A83",
-  "#B7A88D",
-];
-const currency = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 0,
-});
-const integer = new Intl.NumberFormat("en-IN");
-const dateFormat = new Intl.DateTimeFormat("en-IN", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-  timeZone: "Asia/Kolkata",
-});
-const dateTimeFormat = new Intl.DateTimeFormat("en-IN", {
-  day: "2-digit",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "Asia/Kolkata",
-});
-
-function indiaDate(date = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-function shiftDay(value: string, days: number) {
-  const date = new Date(`${value}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
+const brand = "#9D174D";
+const palette = ["#9D174D", "#C98599", "#D9A1B1", "#78675E", "#6E8192", "#8F9A83", "#B7A88D"];
+const money = (value: number | string) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Number(value) || 0);
+const preciseMoney = (value: number | string) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value) || 0);
+const number = (value: number) => new Intl.NumberFormat("en-IN").format(Number.isFinite(value) ? value : 0);
+const periodChange = (current: number, previous: number) => previous > 0 ? (current - previous) / Math.abs(previous) * 100 : undefined;
+const shortDate = (value: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
+const titleCase = (value: string) => value.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+const todayKey = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const moveDate = (value: string, amount: number) => { const date = new Date(`${value}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + amount); return date.toISOString().slice(0, 10); };
 function rangeFor(preset: string) {
-  const today = indiaDate();
+  const today = todayKey();
   if (preset === "today") return { from: today, to: today };
-  if (preset === "7d") return { from: shiftDay(today, -6), to: today };
-  if (preset === "30d") return { from: shiftDay(today, -29), to: today };
+  if (preset === "7d") return { from: moveDate(today, -6), to: today };
   if (preset === "month") return { from: `${today.slice(0, 7)}-01`, to: today };
-  if (preset === "lastMonth") {
-    const first = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
-    first.setUTCMonth(first.getUTCMonth() - 1);
-    const from = first.toISOString().slice(0, 10);
-    const last = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
-    last.setUTCDate(0);
-    return { from, to: last.toISOString().slice(0, 10) };
-  }
-  if (preset === "year")
-    return { from: `${today.slice(0, 4)}-01-01`, to: today };
-  return { from: shiftDay(today, -29), to: today };
+  if (preset === "lastMonth") { const first = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); first.setUTCMonth(first.getUTCMonth() - 1); const last = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); last.setUTCDate(0); return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) }; }
+  if (preset === "year") return { from: `${today.slice(0, 4)}-01-01`, to: today };
+  return { from: moveDate(today, -29), to: today };
 }
-function money(value: number | string) {
-  return currency.format(Number(value) || 0);
-}
-function pct(current: number, previous: number) {
-  if (!previous) return current ? 100 : 0;
-  return ((current - previous) / Math.abs(previous)) * 100;
-}
-function titleCase(value: string) {
-  return value
-    .toLowerCase()
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+const tabDefinitions = [
+  { id: "inventory", label: "Inventory", icon: Package },
+  { id: "crm", label: "CRM", icon: ContactRound },
+  { id: "sales", label: "Sales Orders & Invoices", icon: ShoppingCart },
+  { id: "hrms", label: "HRMS", icon: BriefcaseBusiness },
+] as const;
+type TabId = (typeof tabDefinitions)[number]["id"];
+
+function Panel({ title, description, action, className = "", children }: { title: string; description?: string; action?: React.ReactNode; className?: string; children: React.ReactNode }) {
+  return <section className={`min-w-0 rounded-2xl border border-slate-200 bg-white shadow-[0_2px_12px_rgba(15,23,42,.035)] transition-colors duration-200 hover:border-slate-300 ${className}`}>
+    <div className="flex min-h-[68px] items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5">
+      <div className="min-w-0"><h2 className="text-sm font-semibold text-slate-800">{title}</h2>{description && <p className="mt-1 text-xs text-slate-500">{description}</p>}</div>{action}
+    </div><div className="p-4 sm:p-5">{children}</div>
+  </section>;
 }
 
-function Panel({
-  title,
-  subtitle,
-  action,
-  children,
-  className = "",
-}: {
-  title: string;
-  subtitle?: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <section
-      className={`min-w-0 rounded-2xl border border-[#F0DCE5] hover:border-[#D9A3BA] transition bg-[#fff] shadow-[0_2px_10px_rgba(15,23,42,.025)] ${className}`}
-    >
-      <header className="flex min-h-[76px] items-center justify-between gap-4 border-b border-[#F0DCE5] px-5 py-4 sm:px-6">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-600">{title}</h2>
-          {subtitle && (
-            <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
-          )}
-        </div>
-        {action}
-      </header>
-      <div className="p-5 sm:p-6">{children}</div>
-    </section>
-  );
+function Metric({ label, value, note, icon: Icon, href, tone = "rose", change }: { label: string; value: string; note: string; icon: typeof Package; href: string; tone?: "rose" | "blue" | "green" | "amber"; change?: number }) {
+  const iconTone = { rose: "bg-rose-50 text-rose-800", blue: "bg-blue-50 text-blue-700", green: "bg-emerald-50 text-emerald-700", amber: "bg-amber-50 text-amber-700" }[tone];
+  return <Link href={href} className="group min-w-0 rounded-2xl border border-slate-200 bg-white p-4 transition duration-200 hover:-translate-y-0.5 hover:border-rose-200 hover:shadow-[0_8px_24px_rgba(15,23,42,.07)] motion-reduce:transform-none motion-reduce:transition-none sm:p-5">
+    <div className="flex items-start justify-between gap-3"><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${iconTone}`}><Icon size={18} strokeWidth={1.8} /></span><ArrowRight size={15} className="mt-1 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-rose-700 motion-reduce:transition-none" /></div>
+    <p className="mt-4 text-xs font-medium text-slate-500">{label}</p><p className="mt-1 truncate text-2xl font-semibold tracking-tight text-slate-900 sm:text-[27px]">{value}</p>
+    <p className="mt-2 flex min-h-4 items-center gap-1.5 text-[11px] text-slate-500">{typeof change === "number" && <span className={`inline-flex items-center gap-0.5 font-semibold ${change >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{change >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}{Math.abs(change).toFixed(1)}%</span>}{note}</p>
+  </Link>;
 }
 
-function Kpi({
-  title,
-  value,
-  helper,
-  icon: Icon,
-  href,
-  change,
-  prefix = "",
-  accent = "rose",
-}: {
-  title: string;
-  value: string;
-  helper: string;
-  icon: typeof Users;
-  href: string;
-  change?: number;
-  prefix?: string;
-  accent?: "rose" | "stone" | "green" | "blue";
-}) {
-  const tint = {
-    rose: "text-[#fbf0f3] bg-[#9D174D]",
-    stone: "text-stone-100 bg-stone-700",
-    green: "text-emerald-50 bg-emerald-700",
-    blue: "text-blue-50 bg-blue-700",
-  }[accent];
-  return (
-    <Link
-      href={href}
-      className="group rounded-2xl border border-[#D4D4D8] bg-[#fff] p-4 transition hover:-translate-y-0.5 hover:border-[#9D174D] hover:shadow-md sm:p-5"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className={`grid h-10 w-10 place-items-center rounded-xl ${tint}`}>
-          <Icon size={18} strokeWidth={1.8} />
-        </div>
-        <ArrowRight
-          size={15}
-          className="mt-1 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#9D174D]"
-        />
-      </div>
-      <p className="mt-4 text-[11px] font-medium text-slate-500">{title}</p>
-      <p className="mt-1 text-[25px] font-semibold tracking-tight text-[#9D174D] sm:text-[28px]">
-        {prefix}
-        {value}
-      </p>
-      <div className="mt-2 flex min-h-4 items-center gap-1.5 text-[10px] text-slate-500">
-        {typeof change === "number" && (
-          <span
-            className={`inline-flex items-center gap-0.5 font-semibold ${change >= 0 ? "text-emerald-700" : "text-rose-600"}`}
-          >
-            {change >= 0 ? (
-              <ArrowUpRight size={12} />
-            ) : (
-              <ArrowDownRight size={12} />
-            )}{" "}
-            {Math.abs(change).toFixed(1)}%
-          </span>
-        )}
-        {helper}
-      </div>
-    </Link>
-  );
+function SkeletonModule() { return <div aria-label="Loading dashboard module" className="space-y-5" role="status"><span className="sr-only">Loading dashboard data</span><div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{[1, 2, 3, 4].map((item) => <div key={item} className="h-36 animate-pulse rounded-2xl border border-slate-100 bg-white" />)}</div><div className="grid gap-4 xl:grid-cols-12"><div className="h-[330px] animate-pulse rounded-2xl border border-slate-100 bg-white xl:col-span-8" /><div className="h-[330px] animate-pulse rounded-2xl border border-slate-100 bg-white xl:col-span-4" /><div className="h-[270px] animate-pulse rounded-2xl border border-slate-100 bg-white xl:col-span-6" /><div className="h-[270px] animate-pulse rounded-2xl border border-slate-100 bg-white xl:col-span-6" /></div></div>; }
+
+function Empty({ label }: { label: string }) { return <div className="grid min-h-[190px] place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-5 text-center text-sm text-slate-500">{label}</div>; }
+function ErrorPanel({ onRetry }: { onRetry: () => void }) { return <div role="alert" className="rounded-2xl border border-rose-200 bg-white p-8 text-center"><span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-rose-50 text-rose-700"><AlertCircle size={19} /></span><h2 className="mt-3 text-base font-semibold text-slate-900">This overview is unavailable</h2><p className="mt-1 text-sm text-slate-500">The module data could not be retrieved. Other modules remain available.</p><button type="button" onClick={onRetry} className="mt-4 rounded-lg bg-[#9D174D] px-4 py-2 text-sm font-medium text-white outline-none transition hover:bg-[#83133f] focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2">Try again</button></div>; }
+function Donut({ data, colors: chartColors = palette, formatValue = number, reducedMotion = false }: { data: Array<{ name: string; value: number }>; colors?: string[]; formatValue?: (value: number) => string; reducedMotion?: boolean }) {
+  const visible = data.filter((item) => item.value > 0);
+  if (!visible.length) return <Empty label="No data available for this period." />;
+  return <div className="grid min-h-[220px] grid-cols-[minmax(140px,1fr)_minmax(110px,1fr)] items-center gap-2 sm:gap-4" role="img" aria-label={`Distribution chart: ${visible.map((item) => `${item.name} ${formatValue(item.value)}`).join(", ")}`}>
+    <div className="h-[205px] min-w-0"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={visible} dataKey="value" nameKey="name" innerRadius="56%" outerRadius="78%" paddingAngle={3} stroke="#fff" strokeWidth={3} isAnimationActive={!reducedMotion} animationDuration={220}>{visible.map((item, index) => <Cell key={item.name} fill={chartColors[index % chartColors.length]} />)}</Pie><Tooltip formatter={(value) => formatValue(Number(value))} contentStyle={{ borderRadius: 12, borderColor: "#e2e8f0", fontSize: 12 }} /></PieChart></ResponsiveContainer></div>
+    <ul className="space-y-3">{visible.map((item, index) => <li key={item.name} className="flex items-start gap-2 text-xs"><span className="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: chartColors[index % chartColors.length] }} /><span className="min-w-0 flex-1 text-slate-600">{item.name}</span><span className="font-semibold tabular-nums text-slate-900">{formatValue(item.value)}</span></li>)}</ul>
+  </div>;
+}
+function ChartFrame({ children, label }: { children: React.ReactNode; label: string }) { return <div role="img" aria-label={label} className="h-[250px] min-w-0 sm:h-[285px]">{children}</div>; }
+function DataTable({ headers, rows, empty }: { headers: string[]; rows: React.ReactNode[]; empty: string }) {
+  if (!rows.length) return <Empty label={empty} />;
+  return <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-left text-xs"><thead><tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400">{headers.map((header) => <th key={header} className="px-2 pb-3 font-semibold first:pl-0">{header}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rows}</tbody></table></div>;
+}
+function Status({ value }: { value: string }) { const good = ["CONFIRMED", "ISSUED", "ACTIVE", "APPROVED", "PAID", "CONVERTED"].includes(value); return <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-semibold ${good ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{titleCase(value)}</span>; }
+function lineChart(data: Array<{ date: string; first: number; second: number }>, firstName: string, secondName: string, reducedMotion: boolean) { return <ResponsiveContainer width="100%" height="100%"><AreaChart data={data} margin={{ top: 8, right: 8, left: -22, bottom: 0 }}><defs><linearGradient id="overviewPrimary" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={brand} stopOpacity={0.17} /><stop offset="95%" stopColor={brand} stopOpacity={0.01} /></linearGradient><linearGradient id="overviewSecondary" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#6E8192" stopOpacity={0.15} /><stop offset="95%" stopColor="#6E8192" stopOpacity={0.01} /></linearGradient></defs><CartesianGrid stroke="#eef1f4" vertical={false} /><XAxis dataKey="date" tickFormatter={(value) => shortDate(String(value))} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} minTickGap={22} /><YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} /><Tooltip content={({ active, payload, label }) => active && payload?.length ? <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-md"><p className="mb-1 text-[11px] text-slate-500">{shortDate(String(label))}</p>{payload.map((item) => <p key={String(item.dataKey)} className="text-xs text-slate-700">{item.name}: <b>{number(Number(item.value))}</b></p>)}</div> : null} /><Area type="monotone" dataKey="first" name={firstName} stroke={brand} strokeWidth={2} fill="url(#overviewPrimary)" isAnimationActive={!reducedMotion} animationDuration={220} /><Area type="monotone" dataKey="second" name={secondName} stroke="#6E8192" strokeWidth={2} fill="url(#overviewSecondary)" isAnimationActive={!reducedMotion} animationDuration={220} /></AreaChart></ResponsiveContainer>; }
+
+function InventoryDashboard({ data }: { data: BusinessData }) {
+  const inv = data.inventory;
+  const movement = inv.movements.reduce((result, row) => { const inbound = ["OPENING_STOCK", "STOCK_IN", "ADJUSTMENT_IN", "TRANSFER_IN"].includes(row.movementType); result[inbound ? "in" : "out"] += row.quantity; return result; }, { in: 0, out: 0 });
+  return <div className="space-y-4" data-module="inventory"><div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <Metric label="Active products" value={number(inv.activeProducts)} note="Products available in catalogue" icon={Package} href="/admin/products" />
+    <Metric label="Available units" value={number(inv.available)} note="On hand less reserved and blocked" icon={CheckCircle2} href="/admin/inventory" tone="green" />
+    <Metric label="Reserved units" value={number(inv.reserved)} note="Currently allocated to orders" icon={ShoppingCart} href="/admin/inventory" tone="blue" />
+    <Metric label="Active warehouses" value={number(inv.activeWarehouses)} note="Locations with active status" icon={Warehouse} href="/admin/warehouses" tone="amber" />
+  </div><div className="grid gap-4 xl:grid-cols-12">
+    <Panel title="Stock position" description="Current units · not a financial valuation" className="xl:col-span-7"><Donut data={[{ name: "Available", value: inv.available }, { name: "Reserved", value: inv.reserved }, { name: "Blocked", value: inv.blocked }]} /></Panel>
+    <Panel title="Inventory movement" description="Ledger units in the selected reporting period" className="xl:col-span-5"><div className="grid grid-cols-2 gap-3">{[{ label: "Inward units", value: movement.in, color: "bg-emerald-500" }, { label: "Outward units", value: movement.out, color: "bg-rose-700" }].map((item) => <div key={item.label} className="rounded-xl bg-slate-50 p-4"><span className={`mb-3 block h-1 w-8 rounded-full ${item.color}`} /><p className="text-xs text-slate-500">{item.label}</p><p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{number(item.value)}</p></div>)}</div><div className="mt-4 border-t border-slate-100 pt-4"><p className="text-xs leading-5 text-slate-500">Stock value is not shown because the dashboard has no authoritative inventory cost basis. Product wholesale prices are not treated as inventory cost.</p></div></Panel>
+    <Panel title="Low-stock watch" description="Existing product reorder levels · showing returned records" action={<Link href="/admin/inventory" className="inline-flex items-center gap-1 text-xs font-medium text-rose-800">Inventory <ArrowRight size={13} /></Link>} className="xl:col-span-6"><DataTable headers={["Product", "Warehouse", "Available", "Reorder"]} empty="No low-stock products were returned." rows={inv.lowStock.map((row) => <tr key={row.id}><td className="px-2 py-3 first:pl-0"><Link href="/admin/products" className="font-medium text-slate-800 hover:text-rose-800">{row.productName}</Link><span className="mt-0.5 block text-[10px] text-slate-400">{row.sku}</span></td><td className="px-2 py-3 text-slate-600">{row.warehouseName}</td><td className="px-2 py-3 font-semibold tabular-nums text-slate-800">{number(row.available)}</td><td className="px-2 py-3 tabular-nums text-slate-500">{number(row.reorderLevel)}</td></tr>)}/></Panel>
+    <Panel title="Recent stock movements" description="Recorded stock-ledger activity in the selected period" action={<Link href="/admin/inventory" className="inline-flex items-center gap-1 text-xs font-medium text-rose-800">Open inventory <ArrowRight size={13} /></Link>} className="xl:col-span-6"><DataTable headers={["Movement", "Product", "Warehouse", "Qty", "Date"]} empty="No inventory movements in this period." rows={inv.recentMovements.map((row) => <tr key={row.id}><td className="px-2 py-3 first:pl-0 font-medium text-slate-700">{titleCase(row.movementType)}</td><td className="px-2 py-3 text-slate-600">{row.product.name}<span className="block text-[10px] text-slate-400">{row.product.sku}</span></td><td className="px-2 py-3 text-slate-600">{row.warehouse.name}</td><td className="px-2 py-3 tabular-nums text-slate-800">{number(row.quantity)}</td><td className="px-2 py-3 whitespace-nowrap text-slate-500">{shortDate(row.createdAt)}</td></tr>)}/></Panel>
+  </div></div>;
 }
 
-function LoadingDashboard() {
-  return (
-    <div className="space-y-6 animate-pulse">
-      <div className="h-28 rounded-2xl bg-white" />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="h-36 rounded-2xl bg-white" />
-        ))}
-      </div>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div className="h-80 rounded-2xl bg-white" />
-        <div className="h-80 rounded-2xl bg-white" />
-      </div>
-    </div>
-  );
+function CrmDashboard({ data, reducedMotion }: { data: BusinessData; reducedMotion: boolean }) {
+  const leadTrend = data.crm.trend.map((point) => ({ date: point.date, first: point.leads, second: point.converted }));
+  const pipeline = Object.entries(data.crm.pipeline).map(([stage, count]) => ({ name: titleCase(stage), count })).filter((item) => item.count > 0);
+  return <div className="space-y-4" data-module="crm"><div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <Metric label="Active leads" value={number(data.kpis.leads.total)} note="Merged records excluded" icon={ContactRound} href="/admin/leads" />
+    <Metric label="New leads" value={number(data.kpis.leads.created)} note="Created in selected period" icon={Activity} href="/admin/leads" tone="blue" change={periodChange(data.kpis.leads.created, data.kpis.leads.previousCreated)} />
+    <Metric label="Customers" value={number(data.kpis.customers)} note={`${number(data.kpis.newCustomers)} added in period`} icon={Users} href="/admin/customers" tone="green" />
+    <Metric label="Converted lead share" value={`${data.crm.conversionRate.toFixed(1)}%`} note="Share of current active lead base" icon={CheckCircle2} href="/admin/leads" tone="amber" />
+  </div><div className="grid gap-4 xl:grid-cols-12">
+    <Panel title="Lead activity" description="New leads and lead-to-customer conversions" className="xl:col-span-8">{leadTrend.length ? <ChartFrame label="Area chart comparing new leads and conversions over the selected period"><div className="h-full">{lineChart(leadTrend, "New leads", "Conversions", reducedMotion)}</div></ChartFrame> : <Empty label="No lead activity in the selected period." />}</Panel>
+    <Panel title="Current pipeline" description="Active lead records by saved stage" className="xl:col-span-4">{pipeline.length ? <div role="img" aria-label={`Lead pipeline: ${pipeline.map((item) => `${item.name} ${number(item.count)}`).join(", ")}`} className="space-y-4">{pipeline.map((item, index) => { const max = Math.max(...pipeline.map((row) => row.count), 1); return <div key={item.name}><div className="mb-1.5 flex justify-between gap-2 text-xs"><span className="text-slate-600">{item.name}</span><strong className="tabular-nums text-slate-900">{number(item.count)}</strong></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${Math.max(4, item.count / max * 100)}%`, backgroundColor: palette[index % palette.length] }} /></div></div>; })}</div> : <Empty label="No active leads are currently in the pipeline." />}</Panel>
+    <Panel title="Follow-ups requiring attention" description="Pending follow-ups due or overdue within the next 14 days" action={<Link href="/admin/leads" className="inline-flex items-center gap-1 text-xs font-medium text-rose-800">Open leads <ArrowRight size={13} /></Link>} className="xl:col-span-6">{data.followUps.length ? <ul className="divide-y divide-slate-100">{data.followUps.slice(0, 6).map((item) => <li key={item.id} className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"><div className="min-w-0"><Link href={item.href} className="block truncate text-xs font-semibold text-slate-800 hover:text-rose-800">{item.lead.businessName}</Link><p className="mt-1 truncate text-[11px] text-slate-500">{item.note || item.lead.referenceNumber} · {item.assignee}</p></div><span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-medium ${item.overdue ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600"}`}>{item.overdue ? "Overdue" : shortDate(item.dueAt)}</span></li>)}</ul> : <Empty label="No pending follow-ups require attention." />}</Panel>
+    <Panel title="Recently added leads" description="Latest leads created in the selected period" action={<Link href="/admin/leads" className="inline-flex items-center gap-1 text-xs font-medium text-rose-800">All leads <ArrowRight size={13} /></Link>} className="xl:col-span-6"><DataTable headers={["Business", "Reference", "Stage", "Created"]} empty="No leads were added in this period." rows={data.recent.leads.map((row) => <tr key={row.id}><td className="px-2 py-3 first:pl-0 font-medium text-slate-800">{row.businessName}<span className="block text-[10px] text-slate-400">{row.city}</span></td><td className="px-2 py-3 text-slate-500">{row.referenceNumber}</td><td className="px-2 py-3"><Status value={row.stage} /></td><td className="px-2 py-3 whitespace-nowrap text-slate-500">{shortDate(row.createdAt)}</td></tr>)}/></Panel>
+  </div></div>;
+}
+
+function SalesDashboard({ data, reducedMotion }: { data: BusinessData; reducedMotion: boolean }) {
+  const trend = data.sales.trend.map((point) => ({ date: point.date, amount: point.invoiced }));
+  const orderStatuses = Object.entries(data.orders).map(([status, count]) => ({ name: titleCase(status), value: count })).filter((item) => item.value > 0);
+  const averageInvoice = data.kpis.invoiced.count ? data.kpis.invoiced.amount / data.kpis.invoiced.count : 0;
+  return <div className="space-y-4" data-module="sales"><div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <Metric label="Confirmed orders" value={number(data.kpis.confirmedOrders)} note="Orders in selected period" icon={ShoppingCart} href="/admin/orders" />
+    <Metric label="Invoiced" value={money(data.kpis.invoiced.amount)} note={`${number(data.kpis.invoiced.count)} issued invoices in period`} icon={ReceiptText} href="/admin/invoices" tone="blue" change={periodChange(data.kpis.invoiced.amount, data.kpis.invoiced.previousAmount)} />
+    <Metric label="Collected" value={money(data.kpis.collected.amount)} note={`${number(data.kpis.collected.count)} recorded payments in period`} icon={CheckCircle2} href="/admin/invoices" tone="green" />
+    <Metric label="Outstanding" value={money(data.kpis.outstanding.amount)} note={`${number(data.kpis.outstanding.invoices)} invoices with a balance`} icon={Clock3} href="/admin/invoices" tone="amber" />
+  </div><div className="grid gap-4 xl:grid-cols-12">
+    <Panel title="Invoice trend" description={`Gross issued invoice value · ${number(data.kpis.creditNotes.count)} credit notes (${money(data.kpis.creditNotes.amount)}) tracked separately`} className="xl:col-span-8">{trend.length ? <ChartFrame label="Area chart of issued invoice amounts by date"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trend} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}><defs><linearGradient id="invoiceArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={brand} stopOpacity={0.18} /><stop offset="95%" stopColor={brand} stopOpacity={0.01} /></linearGradient></defs><CartesianGrid stroke="#eef1f4" vertical={false} /><XAxis dataKey="date" tickFormatter={(value) => shortDate(String(value))} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} minTickGap={24} /><YAxis tickFormatter={(value) => `₹${new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 }).format(Number(value))}`} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={52} /><Tooltip formatter={(value) => preciseMoney(Number(value))} labelFormatter={(label) => shortDate(String(label))} contentStyle={{ borderRadius: 12, borderColor: "#e2e8f0", fontSize: 12 }} /><Area type="monotone" dataKey="amount" name="Invoiced" stroke={brand} fill="url(#invoiceArea)" strokeWidth={2} connectNulls isAnimationActive={!reducedMotion} animationDuration={220} /></AreaChart></ResponsiveContainer></ChartFrame> : <Empty label="No invoices were issued in the selected period." />}</Panel>
+    <Panel title="Order status" description="Non-cancelled orders by current status in the selected period" className="xl:col-span-4"><Donut data={orderStatuses} reducedMotion={reducedMotion} /></Panel>
+    <Panel title="Recent sales orders" description="Latest non-cancelled orders in the selected period" action={<Link href="/admin/orders" className="inline-flex items-center gap-1 text-xs font-medium text-rose-800">All orders <ArrowRight size={13} /></Link>} className="xl:col-span-7"><DataTable headers={["Order", "Customer", "Status", "Date", "Value"]} empty="No sales orders were found in this period." rows={data.recent.orders.map((row) => <tr key={row.id}><td className="px-2 py-3 first:pl-0 font-semibold text-slate-800">{row.orderNumber}</td><td className="px-2 py-3 text-slate-600">{row.customer.businessName}</td><td className="px-2 py-3"><Status value={row.status} /></td><td className="px-2 py-3 whitespace-nowrap text-slate-500">{shortDate(row.orderDate)}</td><td className="px-2 py-3 whitespace-nowrap font-medium tabular-nums text-slate-800">{money(row.totalAmount)}</td></tr>)}/></Panel>
+    <Panel title="Recent invoices" description={`Average invoice value ${preciseMoney(averageInvoice)} · amount is not collected revenue`} action={<Link href="/admin/invoices" className="inline-flex items-center gap-1 text-xs font-medium text-rose-800">All invoices <ArrowRight size={13} /></Link>} className="xl:col-span-5"><DataTable headers={["Invoice", "Customer", "Status", "Issued", "Total"]} empty="No issued invoices were found in this period." rows={data.recent.invoices.map((row) => <tr key={row.id}><td className="px-2 py-3 first:pl-0 font-semibold text-slate-800">{row.invoiceNumber || "Invoice"}</td><td className="max-w-[130px] truncate px-2 py-3 text-slate-600">{row.customer.businessName}</td><td className="px-2 py-3"><Status value={row.status} /></td><td className="px-2 py-3 whitespace-nowrap text-slate-500">{shortDate(row.issuedAt)}</td><td className="px-2 py-3 whitespace-nowrap font-medium tabular-nums text-slate-800">{money(row.grandTotal)}</td></tr>)}/></Panel>
+    <Panel title="Dispatches to watch" description={`${number(data.dispatches.open)} confirmed dispatches are not yet delivered · recent created records shown`} action={<Link href="/admin/warehouse/orders" className="inline-flex items-center gap-1 text-xs font-medium text-rose-800">Warehouse operations <ArrowRight size={13} /></Link>} className="xl:col-span-12"><DataTable headers={["Dispatch", "Order", "Customer", "Warehouse", "Delivery", "Created"]} empty="No dispatches were created in this period." rows={data.dispatches.recent.map((row) => <tr key={row.id}><td className="px-2 py-3 first:pl-0 font-semibold text-slate-800">{row.reference}</td><td className="px-2 py-3 text-slate-600">{row.salesOrder.orderNumber}</td><td className="px-2 py-3 text-slate-600">{row.salesOrder.customer.businessName}</td><td className="px-2 py-3 text-slate-600">{row.warehouse.name}</td><td className="px-2 py-3"><Status value={row.deliveryStatus} /></td><td className="px-2 py-3 whitespace-nowrap text-slate-500">{shortDate(row.createdAt)}</td></tr>)}/></Panel>
+    <Panel title="Top invoiced products" description="Net invoice item value after issued credit-note quantities and amounts" className="xl:col-span-12"><DataTable headers={["Product", "SKU", "Qty invoiced", "Net item value"]} empty="No invoiced product lines were found in this period." rows={data.sales.topProducts.map((row) => <tr key={`${row.sku}-${row.name}`}><td className="px-2 py-3 first:pl-0 font-medium text-slate-800">{row.name}</td><td className="px-2 py-3 text-slate-500">{row.sku}</td><td className="px-2 py-3 tabular-nums text-slate-700">{number(row.quantity)}</td><td className="px-2 py-3 tabular-nums font-semibold text-slate-800">{money(row.amount)}</td></tr>)}/></Panel>
+  </div></div>;
+}
+
+function HrmsDashboard({ data }: { data: HrmsData }) {
+  const today = data.today;
+  const payroll = data.payroll;
+  const payrollItems = payroll ? [
+    { name: "Calculated net", value: payroll.calculatedNet },
+    { name: "Finalised payable", value: payroll.finalisedPayable },
+    { name: "Effective paid", value: payroll.effectivePaid },
+    { name: "Outstanding", value: payroll.outstanding },
+  ] : [];
+  return <div className="space-y-4" data-module="hrms"><div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <Metric label="Active employees" value={number(data.stats.active)} note={`${number(data.stats.total)} non-archived employees`} icon={Users} href="/admin/hrms/employees" />
+    <Metric label="Present today" value={number(today.present)} note="Effective attendance records" icon={CheckCircle2} href="/admin/hrms/attendance" tone="green" />
+    <Metric label="On approved leave" value={number(today.onLeave)} note="Approved leave contributions for today" icon={CalendarDays} href="/admin/hrms/leave" tone="blue" />
+    <Metric label="Pending leave" value={number(today.pendingLeave)} note="Applications requiring review" icon={Clock3} href="/admin/hrms/leave" tone="amber" />
+  </div><div className="grid gap-4 xl:grid-cols-12">
+    <Panel title="Today’s attendance snapshot" description={`${shortDate(`${today.date}T12:00:00+05:30`)} · current employee records; absences are not inferred before an approved cutoff`} className="xl:col-span-5"><div className="grid grid-cols-2 gap-3">{[{ label: "Present", value: today.present, tone: "text-emerald-700 bg-emerald-50" }, { label: "Late arrivals", value: today.late, tone: "text-amber-700 bg-amber-50" }, { label: "On leave", value: today.onLeave, tone: "text-blue-700 bg-blue-50" }, { label: "Pending corrections", value: today.pendingCorrections, tone: "text-rose-800 bg-rose-50" }].map((item) => <div key={item.label} className="rounded-xl border border-slate-100 bg-slate-50/80 p-3"><span className={`inline-flex rounded-lg px-2 py-1 text-[10px] font-semibold ${item.tone}`}>{item.label}</span><p className="mt-2 text-xl font-semibold tabular-nums text-slate-900">{number(item.value)}</p></div>)}</div><p className="mt-3 text-[11px] leading-5 text-slate-500">Late arrivals are included in present attendance. Employees without a record are not labelled absent by this overview.</p></Panel>
+    <Panel title="Payroll overview" description={payroll ? `${payroll.month} · existing preparation: ${titleCase(payroll.status)}` : "No payroll preparation exists for the current month"} action={<Link href="/admin/payroll" className="inline-flex items-center gap-1 text-xs font-medium text-rose-800">Payroll <ArrowRight size={13} /></Link>} className="xl:col-span-7">{payroll ? <><div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">{[{ label: "Eligible", value: payroll.employeesIncluded }, { label: "Calculated", value: payroll.calculatedEmployees }, { label: "Exceptions", value: payroll.exceptions }, { label: "Additional deductions", value: money(payroll.deductions) }].map((item) => <div key={item.label} className="rounded-xl bg-slate-50 p-3"><p className="text-[10px] text-slate-500">{item.label}</p><p className="mt-1 truncate text-sm font-semibold tabular-nums text-slate-900">{typeof item.value === "number" ? number(item.value) : item.value}</p></div>)}</div><ChartFrame label="Bar chart of existing payroll calculated, finalised, paid and outstanding amounts in Indian rupees"><ResponsiveContainer width="100%" height="100%"><BarChart data={payrollItems} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}><CartesianGrid stroke="#eef1f4" vertical={false} /><XAxis dataKey="name" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} interval={0} /><YAxis tickFormatter={(value) => `₹${new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 }).format(Number(value))}`} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={54} /><Tooltip formatter={(value) => preciseMoney(Number(value))} contentStyle={{ borderRadius: 12, borderColor: "#e2e8f0", fontSize: 12 }} /><Bar dataKey="value" name="Amount" fill={brand} radius={[5, 5, 0, 0]} maxBarSize={42} isAnimationActive={false} /></BarChart></ResponsiveContainer></ChartFrame><p className="mt-2 text-[11px] text-slate-500">Existing preparation totals only. Opening this dashboard does not prepare, calculate, approve or finalise payroll.</p></> : <Empty label="Payroll will appear after an authorized preparation exists. This dashboard does not create one." />}</Panel>
+    <Panel title="Workforce setup" description="Current structure and lifecycle queues" className="xl:col-span-6"><div className="grid grid-cols-2 gap-3">{[{ label: "Onboarding", value: data.stats.onboarding, href: "/admin/hrms/employees" }, { label: "Departments", value: data.stats.departments, href: "/admin/hrms/departments" }, { label: "Designations", value: data.stats.designations, href: "/admin/hrms/designations" }, { label: "Pending exits", value: data.stats.pendingExits, href: "/admin/hrms/employees" }].map((item) => <Link key={item.label} href={item.href} className="rounded-xl border border-slate-100 p-4 transition hover:border-rose-200 hover:bg-rose-50/30"><p className="text-xs text-slate-500">{item.label}</p><p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{number(item.value)}</p></Link>)}</div></Panel>
+    <Panel title="Policy-aware reporting" description="Attendance values follow the existing HRMS dashboard service" className="xl:col-span-6"><div className="flex gap-3 rounded-xl border border-slate-100 bg-slate-50 p-4"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-rose-50 text-rose-800"><Activity size={17} /></span><div><p className="text-sm font-semibold text-slate-800">Automatic checkout remains system-managed</p><p className="mt-1 text-xs leading-5 text-slate-500">The dashboard reads effective attendance counts and does not trigger attendance reconciliation, infer overtime, calculate early deductions or modify attendance. Late arrivals are a subset of present employees.</p><Link href="/admin/hrms/attendance" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-rose-800">Open attendance <ArrowRight size={13} /></Link></div></div></Panel>
+  </div></div>;
 }
 
 export default function AdminDashboard({ adminName }: { adminName: string }) {
-  const router = useRouter();
+  const [tab, setTab] = useState<TabId>("inventory");
   const [preset, setPreset] = useState("30d");
   const [custom, setCustom] = useState(() => rangeFor("30d"));
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [recentTab, setRecentTab] = useState("leads");
+  const range = useMemo(() => preset === "custom" ? custom : rangeFor(preset), [preset, custom]);
+  const [business, setBusiness] = useState<BusinessData | null>(null);
+  const [businessLoading, setBusinessLoading] = useState(true);
+  const [businessError, setBusinessError] = useState(false);
+  const [hrms, setHrms] = useState<HrmsData | null>(null);
+  const [hrmsLoading, setHrmsLoading] = useState(false);
+  const [hrmsError, setHrmsError] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
-  const range = preset === "custom" ? custom : rangeFor(preset);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [reducedMotion, setReducedMotion] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!range.from || !range.to) return;
-    setLoading(true);
-    setError(false);
-    try {
-      const response = await api.get<DashboardData>(
-        `/api/admin/dashboard?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`,
-      );
-      setData(response.data);
-      setUpdatedAt(new Date());
-    } catch (reason: unknown) {
-      setError(true);
-      const message =
-        typeof reason === "object" && reason !== null && "response" in reason
-          ? (reason as { response?: { data?: { error?: string } } }).response
-              ?.data?.error
-          : undefined;
-      toast.error(message || "Dashboard data could not be loaded.");
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => { const query = window.matchMedia("(prefers-reduced-motion: reduce)"); const update = () => setReducedMotion(query.matches); update(); query.addEventListener("change", update); return () => query.removeEventListener("change", update); }, []);
+  const loadBusiness = useCallback(async () => {
+    if (!range.from || !range.to || range.from > range.to) { setBusinessError(true); return; }
+    setBusinessLoading(true); setBusinessError(false);
+    try { const result = await api.get<BusinessData>(`/api/admin/dashboard?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`); setBusiness(result.data); setUpdatedAt(new Date()); }
+    catch (reason: unknown) { setBusinessError(true); const message = typeof reason === "object" && reason !== null && "response" in reason ? (reason as { response?: { data?: { error?: string } } }).response?.data?.error : undefined; toast.error(message || "Business overview could not be loaded."); }
+    finally { setBusinessLoading(false); }
   }, [range.from, range.to]);
+  const loadHrms = useCallback(async () => {
+    setHrmsLoading(true); setHrmsError(false);
+    try { const result = await api.get<HrmsData>("/api/hrms/dashboard"); setHrms(result.data); setUpdatedAt(new Date()); }
+    catch (reason: unknown) { setHrmsError(true); const message = typeof reason === "object" && reason !== null && "response" in reason ? (reason as { response?: { data?: { error?: string } } }).response?.data?.error : undefined; toast.error(message || "HRMS overview could not be loaded."); }
+    finally { setHrmsLoading(false); }
+  }, []);
+  useEffect(() => { void loadBusiness(); }, [loadBusiness]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  function selectTab(next: TabId) { setTab(next); if (next === "hrms" && !hrms && !hrmsLoading) void loadHrms(); }
+  function handleTabKey(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    let target = index;
+    if (event.key === "ArrowRight") target = (index + 1) % tabDefinitions.length;
+    else if (event.key === "ArrowLeft") target = (index - 1 + tabDefinitions.length) % tabDefinitions.length;
+    else if (event.key === "Home") target = 0;
+    else if (event.key === "End") target = tabDefinitions.length - 1;
+    else return;
+    event.preventDefault(); const next = tabDefinitions[target].id; tabRefs.current[target]?.focus(); selectTab(next);
+  }
+  function refreshCurrent() { if (tab === "hrms") void loadHrms(); else void loadBusiness(); }
 
-  const pipelineData = useMemo(
-    () =>
-      Object.entries(data?.crm.pipeline ?? {}).map(([stage, count]) => ({
-        stage,
-        name: titleCase(stage),
-        count,
-      })),
-    [data],
-  );
-  const priorityData = useMemo(
-    () =>
-      Object.entries(data?.crm.priorities ?? {}).map(([priority, count]) => ({
-        name: titleCase(priority),
-        count,
-        color:
-          priority === "HIGH"
-            ? "#9D174D"
-            : priority === "MEDIUM"
-              ? "#C98599"
-              : priority === "LOW"
-                ? "#D9D5D1"
-                : "#6E8192",
-      })),
-    [data],
-  );
-  const trendLabel = "By issue date · India local time";
-  const recentRows: RecentRow[] = useMemo(() => {
-    if (!data) return [];
-    if (recentTab === "leads")
-      return data.recent.leads.map((row) => ({
-        id: row.id,
-        reference: row.referenceNumber,
-        business: row.businessName,
-        status: row.stage,
-        date: row.createdAt,
-      }));
-    if (recentTab === "orders")
-      return data.recent.orders.map((row) => ({
-        id: row.id,
-        reference: row.orderNumber,
-        business: row.customer.businessName,
-        status: row.status,
-        date: row.orderDate,
-        amount: row.totalAmount,
-      }));
-    return data.recent.invoices.map((row) => ({
-      id: row.id,
-      reference: row.invoiceNumber,
-      business: row.customer.businessName,
-      status: row.status,
-      date: row.issuedAt,
-      amount: row.grandTotal,
-    }));
-  }, [data, recentTab]);
+  const nowLabel = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date());
+  const dateLabel = `${shortDate(`${range.from}T12:00:00+05:30`)} – ${shortDate(`${range.to}T12:00:00+05:30`)}`;
+  const activeLoading = tab === "hrms" ? hrmsLoading : businessLoading;
 
-  if (loading && !data) return <LoadingDashboard />;
-  if (!data && error)
-    return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center">
-        <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-rose-50 text-rose-700">
-          <Activity size={20} />
-        </div>
-        <h2 className="mt-4 text-lg font-semibold">Dashboard unavailable</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          We couldn’t retrieve the latest business data.
-        </p>
-        <button
-          onClick={() => void load()}
-          className="mt-5 rounded-lg bg-[#9D174D] px-4 py-2 text-sm font-medium text-white"
-        >
-          Try again
-        </button>
-      </div>
-    );
-
-  const leadChange = pct(
-    data!.kpis.leads.created,
-    data!.kpis.leads.previousCreated,
-  );
-  const invoicedChange = pct(
-    data!.kpis.invoiced.amount,
-    data!.kpis.invoiced.previousAmount,
-  );
-  const followUps = data!.followUps;
-  const todayKey = indiaDate();
-
-  return (
-    <div className="mx-auto max-w-[1600px] space-y-6 pb-8">
-      <div className="relative overflow-hidden rounded-2xl border border-[#F0DCE5] hover:border-[#D9A3BA] bg-[#FFFFFF] px-5 py-5 shadow-[0_4px_20px_rgba(83,41,54,.04)] sm:px-7 sm:py-6">
-        <div className="pointer-events-none absolute -right-10 -top-24 h-64 w-64 rounded-full bg-[#9D174D]" />
-        <div className="pointer-events-none absolute right-32 top-16 h-28 w-28 rounded-full border border-[#BE185D]" />
-        <div className="relative flex flex-col justify-between gap-5 xl:flex-row xl:items-center">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="text-[10px] font-semibold uppercase tracking-[.16em] text-slate-500">
-                Business overview
-              </span>
-            </div>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#9D174D] sm:text-[30px]">
-              Welcome back, {adminName}
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Here&apos;s what&apos;s happening across your business.
-            </p>
-            {data!.isDemoData && (
-              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-800">
-                <AlertTriangle size={12} /> Demo / test company data
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="relative">
-              <span className="sr-only">Date range</span>
-              <select
-                value={preset}
-                onChange={(event) => {
-                  setPreset(event.target.value);
-                  if (event.target.value !== "custom")
-                    setCustom(rangeFor(event.target.value));
-                }}
-                className="h-10 min-w-[168px] appearance-none rounded-lg border border-[#D4D4D8] bg-[#FFFFFF] pl-3 pr-9 text-xs font-medium text-slate-500 outline-none focus:border-[#9D174D]"
-              >
-                <option value="today">Today</option>
-                <option value="7d">Last 7 days</option>
-                <option value="30d">Last 30 days</option>
-                <option value="month">This month</option>
-                <option value="lastMonth">Last month</option>
-                <option value="year">This year</option>
-                <option value="custom">Custom range</option>
-              </select>
-              <ChevronDown
-                size={14}
-                className="pointer-events-none absolute right-3 top-3 text-slate-400"
-              />
-            </label>
-            {preset === "custom" && (
-              <div className="flex items-center gap-1.5">
-                <input
-                  aria-label="Start date"
-                  type="date"
-                  value={custom.from}
-                  max={custom.to || todayKey}
-                  onChange={(event) =>
-                    setCustom((current) => ({
-                      ...current,
-                      from: event.target.value,
-                    }))
-                  }
-                  className="h-10 w-[132px] bg-[#fff] rounded-lg border border-[#D4D4D8] px-2 outline-none text-[11px] text-slate-500 focus:border-[#9D174D] focus:outline-none focus:ring-0"
-                />
-                <span className="text-slate-400">–</span>
-                <input
-                  aria-label="End date"
-                  type="date"
-                  value={custom.to}
-                  min={custom.from}
-                  max={todayKey}
-                  onChange={(event) =>
-                    setCustom((current) => ({
-                      ...current,
-                      to: event.target.value,
-                    }))
-                  }
-                  className="h-10 w-[132px] bg-[#fff] rounded-lg border border-[#D4D4D8] px-2 outline-none text-[11px] text-slate-500 focus:border-[#9D174D] focus:outline-none focus:ring-0"
-                />
-              </div>
-            )}
-            <button
-              onClick={() => void load()}
-              disabled={loading}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#398a88] bg-[#fff] px-3 text-xs font-medium text-slate-500 transition hover:border-[#398a88] disabled:opacity-50"
-            >
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
-          </div>
-        </div>
-        <div className="relative mt-4 flex items-center gap-1.5 text-[10px] text-slate-500">
-          <CalendarDays size={12} />
-          <span>
-            {dateFormat.format(new Date(`${range.from}T12:00:00+05:30`))} –{" "}
-            {dateFormat.format(new Date(`${range.to}T12:00:00+05:30`))}
-          </span>
-          {updatedAt && (
-            <>
-              <span className="px-1">·</span>
-              <span>Updated {dateTimeFormat.format(updatedAt)}</span>
-            </>
-          )}
-        </div>
-      </div>
-
-      {data!.isDemoData && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
-          These financial figures are from a company profile marked Demo/Test.
-          Treat them as test data, not business performance.
-        </div>
-      )}
-
-      <section>
-        <div className="mb-3 flex items-end justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-600">
-              At a glance
-            </h2>
-            <p className="mt-1 text-xs text-slate-600">
-              Current CRM totals and activity within the selected period
-            </p>
-          </div>
-          <span className="hidden text-[10px] text-slate-600 sm:block">
-            Compared with the previous equivalent period
-          </span>
-        </div>
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <Kpi
-            title="Total leads"
-            value={integer.format(data!.kpis.leads.total)}
-            helper={`${integer.format(data!.kpis.leads.created)} created in range`}
-            icon={Users}
-            href="/admin/leads"
-            change={leadChange}
-          />
-          <Kpi
-            title="New leads"
-            value={integer.format(data!.kpis.leads.created)}
-            helper="Created in selected period"
-            icon={Users}
-            href={`/admin/leads?from=${range.from}&to=${range.to}`}
-            change={leadChange}
-            accent="blue"
-          />
-          <Kpi
-            title="Qualified leads"
-            value={integer.format(data!.kpis.leads.qualified)}
-            helper="Current qualified pipeline"
-            icon={Target}
-            href="/admin/leads?stage=QUALIFIED"
-            accent="blue"
-          />
-          <Kpi
-            title="Converted leads"
-            value={integer.format(data!.kpis.leads.converted)}
-            helper="Customer conversions in range"
-            icon={CheckCircle2}
-            href="/admin/customers"
-            accent="green"
-          />
-          <Kpi
-            title="Total customers"
-            value={integer.format(data!.kpis.customers)}
-            helper={`${integer.format(data!.kpis.newCustomers)} added in range`}
-            icon={BriefcaseBusiness}
-            href="/admin/customers"
-            accent="stone"
-          />
-          <Kpi
-            title="Confirmed orders"
-            value={integer.format(data!.kpis.confirmedOrders)}
-            helper="Confirmed in selected period"
-            icon={ShoppingCart}
-            href="/admin/orders"
-            accent="green"
-          />
-          <Kpi
-            title="Invoiced"
-            value={money(data!.kpis.invoiced.amount)}
-            helper={`${integer.format(data!.kpis.invoiced.count)} issued invoices · gross`}
-            icon={IndianRupee}
-            href="/admin/invoices"
-            change={invoicedChange}
-          />
-          <Kpi
-            title="Collected"
-            value={money(data!.kpis.collected.amount)}
-            helper={`${integer.format(data!.kpis.collected.count)} recorded payments · reversals excluded`}
-            icon={Wallet}
-            href="/admin/invoices"
-            accent="green"
-          />
-          <Kpi
-            title="Outstanding"
-            value={money(data!.kpis.outstanding.amount)}
-            helper={`${integer.format(data!.kpis.outstanding.invoices)} issued invoices with balance`}
-            icon={HandCoins}
-            href="/admin/invoices"
-            accent="stone"
-          />
-          <Kpi
-            title="Pending payments"
-            value={integer.format(data!.kpis.outstanding.invoices)}
-            helper="Issued invoices with outstanding balance"
-            icon={Clock3}
-            href="/admin/invoices"
-            accent="blue"
-          />
-          <Kpi
-            title="Credit notes"
-            value={money(data!.kpis.creditNotes.amount)}
-            helper={`${integer.format(data!.kpis.creditNotes.count)} issued in range · shown separately`}
-            icon={FileText}
-            href="/admin/credit-notes"
-            accent="blue"
-          />
-        </div>
-      </section>
-
-      <section>
-        <div className="mb-3">
-          <h2 className="text-sm font-semibold text-slate-600">
-            CRM analytics
-          </h2>
-          <p className="mt-1 text-xs text-slate-600">
-            Lead acquisition, pipeline health and priority across active records
-          </p>
-        </div>
-        <div className="grid gap-5 xl:grid-cols-[1.55fr_1fr_1fr]">
-          <Panel
-            title="Lead acquisition"
-            subtitle="New lead creation and customer conversions"
-          >
-            <div className="h-[260px] w-full">
-              {data!.crm.trend.length ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={data!.crm.trend}
-                    margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient id="leadFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop
-                          offset="0%"
-                          stopColor="#9D174D"
-                          stopOpacity={0.18}
-                        />
-                        <stop
-                          offset="100%"
-                          stopColor="#9D174D"
-                          stopOpacity={0}
-                        />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid stroke="#eef0f3" vertical={false} />
-                    <XAxis
-                      dataKey="date"
-                      tickFormatter={(v) =>
-                        dateFormat
-                          .format(new Date(`${v}T12:00:00Z`))
-                          .replace(/\s\d{4}$/, "")
-                      }
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 10, fill: "#8a94a3" }}
-                    />
-                    <YAxis
-                      allowDecimals={false}
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 10, fill: "#8a94a3" }}
-                    />
-                    <Tooltip
-                      labelFormatter={(v) =>
-                        dateFormat.format(new Date(`${v}T12:00:00Z`))
-                      }
-                      contentStyle={{
-                        borderRadius: 10,
-                        backgroundColor: "#3e3f47",
-                        borderColor: "#398a88",
-                        fontSize: 11,
-                      }}
-                      labelStyle={{
-                        color: "#FFFFFF",
-                        fontSize: 11,
-                        fontWeight: 600,
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="leads"
-                      name="New leads"
-                      stroke="#985184"
-                      strokeWidth={2.3}
-                      fill="url(#leadFill)"
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="converted"
-                      name="Converted customers"
-                      stroke="#f78613"
-                      strokeWidth={2}
-                      fill="transparent"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              ) : (
-                <Empty text="No lead activity in this date range" />
-              )}
-            </div>
-            <div className="mt-3 flex gap-5 text-[10px] text-slate-400">
-              <span className="inline-flex items-center gap-1.5">
-                <i className="h-2 w-2 rounded-full bg-[#985184]" />
-                New leads
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <i className="h-2 w-2 rounded-full bg-[#f78613]" />
-                Converted customers
-              </span>
-            </div>
-          </Panel>
-          <Panel
-            title="Lead pipeline"
-            subtitle="Current lead stage · click a segment to view"
-          >
-            <div className="relative h-[214px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={pipelineData}
-                    dataKey="count"
-                    nameKey="name"
-                    innerRadius={57}
-                    outerRadius={83}
-                    paddingAngle={2}
-                    stroke="white"
-                    strokeWidth={2}
-                    onClick={(slice) =>
-                      slice?.stage &&
-                      router.push(`/admin/leads?stage=${slice.stage}`)
-                    }
-                  >
-                    {pipelineData.map((slice, index) => (
-                      <Cell
-                        key={slice.stage}
-                        fill={colors[index % colors.length]}
-                        cursor="pointer"
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value) => [
-                      integer.format(Number(value)),
-                      "Leads",
-                    ]}
-                    contentStyle={{ 
-                      borderRadius: 10, 
-                      fontSize: 11,
-                      backgroundColor: "#3e3f47",
-                      borderColor: "#398a88",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 grid place-items-center">
-                <div className="text-center">
-                  <p className="text-2xl font-semibold tracking-tight text-slate-300">
-                    {integer.format(data!.kpis.leads.total)}
-                  </p>
-                  <p className="mt-0.5 text-[9px] uppercase tracking-wider text-slate-400">
-                    Tracked leads
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
-              {pipelineData.map((item, index) => (
-                <Link
-                  key={item.stage}
-                  href={`/admin/leads?stage=${item.stage}`}
-                  className="flex min-w-0 items-center gap-2 text-[10px] hover:text-[#9D174D]"
-                >
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-sm"
-                    style={{ backgroundColor: colors[index % colors.length] }}
-                  />
-                  <span className="truncate text-slate-500">{item.name}</span>
-                  <span className="ml-auto font-semibold text-slate-800">
-                    {integer.format(item.count)}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </Panel>
-          <div className="space-y-5">
-            <Panel
-              title="Lead priority"
-              subtitle="All unmerged leads by stored priority"
-            >
-              <div className="space-y-4">
-                {priorityData.map((item) => {
-                  const total = priorityData.reduce(
-                    (sum, row) => sum + row.count,
-                    0,
-                  );
-                  return (
-                    <Link
-                      key={item.name}
-                      href={`/admin/leads?priority=${item.name.toUpperCase()}`}
-                      className="block"
-                    >
-                      <div className="mb-1.5 flex justify-between text-xs">
-                        <span className="font-medium text-slate-400">
-                          {item.name}
-                        </span>
-                        <span className="text-slate-300">
-                          {integer.format(item.count)}
-                        </span>
-                      </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className="h-full rounded-full"
-                          style={{
-                            width: `${total ? (item.count / total) * 100 : 0}%`,
-                            backgroundColor: item.color,
-                          }}
-                        />
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </Panel>
-            <div className="rounded-2xl border border-[#3e3f47] bg-[#2c2e35] hover:border-[#56575E] transition p-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] font-medium text-slate-300">
-                    All-time conversion rate
-                  </p>
-                  <p className="mt-1 text-[30px] font-semibold tracking-tight text-[#1ad3bb]">
-                    {data!.crm.conversionRate.toFixed(1)}%
-                  </p>
-                </div>
-                <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#1F1F23] text-[#1ad3bb]">
-                  <Target size={20} />
-                </div>
-              </div>
-              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#ead7dd]">
-                <div
-                  className="h-full rounded-full bg-[#1ad3bb]"
-                  style={{
-                    width: `${Math.min(100, data!.crm.conversionRate)}%`,
-                  }}
-                />
-              </div>
-              <p className="mt-2 text-[10px] text-slate-400">
-                Converted leads ÷ total unmerged leads
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <div className="mb-3">
-          <h2 className="text-sm font-semibold text-slate-600">
-            Sales & operations
-          </h2>
-          <p className="mt-1 text-xs text-slate-600">
-            Issued invoice performance, order movement and stock health
-          </p>
-        </div>
-        <div className="grid gap-5 xl:grid-cols-2">
-          <Panel
-            title="Issued invoice value"
-            subtitle={`${trendLabel} · gross invoice total before issued credit notes`}
-            action={
-              <Link
-                href="/admin/invoices"
-                className="text-[11px] font-medium text-[#9D174D] hover:underline"
-              >
-                Invoices <ArrowRight className="ml-1 inline" size={13} />
-              </Link>
-            }
-          >
-            <div className="h-[260px]">
-              {data!.sales.trend.some((point) => point.invoiced > 0) ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={data!.sales.trend}
-                    margin={{ top: 8, right: 6, left: 2, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient
-                        id="invoiceFill"
-                        x1="0"
-                        y1="0"
-                        x2="0"
-                        y2="1"
-                      >
-                        <stop
-                          offset="0%"
-                          stopColor="#648274"
-                          stopOpacity={0.22}
-                        />
-                        <stop
-                          offset="100%"
-                          stopColor="#648274"
-                          stopOpacity={0}
-                        />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid stroke="#eef0f3" vertical={false} />
-                    <XAxis
-                      dataKey="date"
-                      tickFormatter={(v) =>
-                        dateFormat
-                          .format(new Date(`${v}T12:00:00Z`))
-                          .replace(/\s\d{4}$/, "")
-                      }
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 10, fill: "#8a94a3" }}
-                    />
-                    <YAxis
-                      tickFormatter={(v) =>
-                        v >= 100000
-                          ? `₹${(v / 100000).toFixed(0)}L`
-                          : v >= 1000
-                            ? `₹${(v / 1000).toFixed(0)}k`
-                            : `₹${v}`
-                      }
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 10, fill: "#8a94a3" }}
-                    />
-                    <Tooltip
-                      labelFormatter={(v) =>
-                        dateFormat.format(new Date(`${v}T12:00:00Z`))
-                      }
-                      formatter={(v) => [money(Number(v)), "Issued invoices"]}
-                      contentStyle={{
-                        borderRadius: 10,
-                        borderColor: "#3e3f47",
-                        fontSize: 11,
-                        backgroundColor:"#2c2e35"
-                      }}
-                      labelStyle={{
-                        color: "#FFFFFF",
-                        fontSize: 11,
-                        fontWeight: 600,
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="invoiced"
-                      name="Invoice value"
-                      stroke="#117793"
-                      strokeWidth={2.5}
-                      fill="url(#invoiceFill)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              ) : (
-                <Empty text="No issued invoices in this date range" />
-              )}
-            </div>
-            <p className="mt-2 text-[10px] text-slate-400">
-              Credit notes: {money(data!.kpis.creditNotes.amount)} shown
-              separately. Net period value:{" "}
-              {money(
-                data!.kpis.invoiced.amount - data!.kpis.creditNotes.amount,
-              )}
-              .
-            </p>
-          </Panel>
-          <Panel
-            title="Top-selling products"
-            subtitle="Net invoiced quantity in selected period; issued credit notes deducted"
-          >
-            <div className="h-[300px]">
-              {data!.sales.topProducts.length ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    layout="vertical"
-                    data={data!.sales.topProducts.map((item) => ({
-                      ...item,
-                      label: `${item.name} · ${item.sku}`,
-                    }))}
-                    margin={{ top: 0, right: 20, left: 10, bottom: 0 }}
-                  >
-                    <CartesianGrid stroke="#eef0f3" horizontal={false} />
-                    <XAxis
-                      type="number"
-                      allowDecimals={false}
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 10, fill: "#8a94a3" }}
-                    />
-                    <YAxis
-                      type="category"
-                      dataKey="label"
-                      width={165}
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 9, fill: "#526071" }}
-                    />
-                    <Tooltip
-                      content={<ProductTooltip />}
-                      contentStyle={{
-                        borderRadius: 10,
-                        backgroundColor: "#2c2e35",
-                        borderColor: "#3e3f47",
-                        fontSize: 11,
-                      }}
-                      labelStyle={{
-                        color: "#FFFFFF",
-                        fontSize: 11,
-                        fontWeight: 600,
-                      }}      
-                    />
-                    <Bar
-                      dataKey="quantity"
-                      name="quantity"
-                      fill="#9D174D"
-                      radius={[0, 5, 5, 0]}
-                      barSize={21}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <Empty text="No invoiced product sales in this date range" />
-              )}
-            </div>
-          </Panel>
-        </div>
-      </section>
-
-      <Panel
-        title="Sales order status"
-        subtitle="Orders created in selected period"
-      >
-        <StatusList
-          values={data!.orders}
-          order={[
-            "DRAFT",
-            "AWAITING_APPROVAL",
-            "CONFIRMED",
-            "ON_HOLD",
-            "REJECTED",
-          ]}
-          href="/admin/orders"
-          icon={ShoppingCart}
-        />
-      </Panel>
-
-      <section className="grid gap-5 xl:grid-cols-[1.1fr_1fr]">
-        <Panel
-          title="Inventory overview"
-          subtitle="Physical stock, reservations and availability"
-          action={
-            <Link
-              href="/admin/inventory"
-              className="text-[11px] font-medium text-[#d42b6e] hover:underline"
-            >
-              Open inventory <ArrowRight className="ml-1 inline" size={13} />
-            </Link>
-          }
-        >
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <InventoryStat
-              label="Active products"
-              value={integer.format(data!.inventory.activeProducts)}
-              icon={Package}
-            />
-            <InventoryStat
-              label="Warehouses"
-              value={integer.format(data!.inventory.activeWarehouses)}
-              icon={Boxes}
-            />
-            <InventoryStat
-              label="On hand"
-              value={integer.format(data!.inventory.onHand)}
-              icon={Layers3}
-            />
-            <InventoryStat
-              label="Available"
-              value={integer.format(data!.inventory.available)}
-              icon={CheckCircle2}
-            />
-          </div>
-          <div className="mt-4 flex gap-2 text-[10px] text-slate-200">
-            <span className="rounded-md bg-[#985184] px-2.5 py-1.5">
-              Reserved {integer.format(data!.inventory.reserved)}
-            </span>
-            <span className="rounded-md bg-[#fbb945] px-2.5 py-1.5">
-              Blocked {integer.format(data!.inventory.blocked)}
-            </span>
-            <span className="rounded-md bg-[#005e7a] px-2.5 py-1.5">
-              Available = on hand − reserved − blocked
-            </span>
-          </div>
-          <div className="mt-6 border-t border-[#F0DCE5] pt-4">
-            <div className="mb-3 flex items-center gap-2">
-              <AlertTriangle size={15} className="text-amber-600" />
-              <h3 className="text-xs font-semibold text-slate-500">
-                Low stock
-              </h3>
-              <span className="text-[10px] text-slate-500">
-                Configured reorder levels only
-              </span>
-            </div>
-            {data!.inventory.lowStock.length ? (
-              <div className="divide-y divide-slate-100">
-                {data!.inventory.lowStock.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-medium text-slate-800">
-                        {item.productName}
-                      </p>
-                      <p className="mt-0.5 text-[10px] text-slate-400">
-                        {item.sku} · {item.warehouseName}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-md bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">
-                      {integer.format(item.available)} /{" "}
-                      {integer.format(item.reorderLevel)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <Empty text="No products below configured reorder levels" />
-            )}
-          </div>
-        </Panel>
-        <Panel
-          title="Sales executive performance"
-          subtitle="LeadAssignment owner at conversion; current owner for open leads · period orders/invoices"
-          action={
-            <Link
-              href="/admin/sales-executives"
-              className="text-[11px] font-medium text-[#9D174D] hover:underline"
-            >
-              Manage team <ArrowRight className="ml-1 inline" size={13} />
-            </Link>
-          }
-        >
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[530px] text-left">
-              <thead>
-                <tr className="border-b border-[#F0DCE5] text-[9px] uppercase tracking-wider text-slate-500">
-                  <th className="pb-3 font-medium">Executive</th>
-                  <th className="pb-3 text-right font-medium">Leads</th>
-                  <th className="pb-3 text-right font-medium">Converted</th>
-                  <th className="pb-3 text-right font-medium">Rate</th>
-                  <th className="pb-3 text-right font-medium">Orders</th>
-                  <th className="pb-3 text-right font-medium">Invoiced</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data!.sales.executives.slice(0, 8).map((executive) => (
-                  <tr
-                    key={executive.id}
-                    className="border-b border-[#F0DCE5] last:border-0"
-                  >
-                    <td className="py-3 text-xs font-medium text-slate-500">
-                      {executive.name}
-                    </td>
-                    <td className="py-3 text-right text-xs text-slate-400">
-                      {integer.format(executive.leads)}
-                    </td>
-                    <td className="py-3 text-right text-xs text-slate-400">
-                      {integer.format(executive.converted)}
-                    </td>
-                    <td className="py-3 text-right text-xs font-medium text-slate-500">
-                      {executive.conversionRate.toFixed(1)}%
-                    </td>
-                    <td className="py-3 text-right text-xs text-slate-400">
-                      {integer.format(executive.orders)}
-                    </td>
-                    <td className="py-3 text-right text-xs font-medium text-slate-500">
-                      {money(executive.invoiced)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!data!.sales.executives.length && (
-              <Empty text="No active sales executives" />
-            )}
-          </div>
-        </Panel>
-      </section>
-
-      <section className="grid gap-5 xl:grid-cols-[1fr_1.15fr]">
-        <Panel
-          title="Recent CRM activity"
-          subtitle="Recent recorded events within selected period"
-          action={
-            <Link
-              href="/admin/leads"
-              className="text-[11px] font-medium text-[#9D174D] hover:underline"
-            >
-              Open CRM <ArrowRight className="ml-1 inline" size={13} />
-            </Link>
-          }
-        >
-          {data!.activity.length ? (
-            <div className="space-y-1">
-              {data!.activity.map((item) => (
-                <Link
-                  key={item.id}
-                  href={item.href}
-                  className="group flex gap-3 rounded-lg px-2 py-2.5 transition hover:bg-[#1F1F23]"
-                >
-                  <ActivityIcon kind={item.kind} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium capitalize text-slate-200 group-hover:text-[#9D174D]">
-                      {item.title}
-                    </p>
-                    <p className="mt-0.5 truncate text-[10px] text-slate-400">
-                      {item.detail}
-                    </p>
-                    <p className="mt-1 text-[9px] text-slate-300">
-                      {item.actor} · {dateTimeFormat.format(new Date(item.at))}
-                    </p>
-                  </div>
-                  <ArrowRight
-                    size={13}
-                    className="mt-1 shrink-0 text-slate-300 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100"
-                  />
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <Empty text="No recorded activity in this date range" />
-          )}
-        </Panel>
-        <Panel
-          title="Upcoming follow-ups"
-          subtitle="Overdue, due today and the next 14 days"
-          action={
-            <Link
-              href="/admin/leads"
-              className="text-[11px] font-medium text-[#9D174D] hover:underline"
-            >
-              View leads <ArrowRight className="ml-1 inline" size={13} />
-            </Link>
-          }
-        >
-          {followUps.length ? (
-            <div className="divide-y divide-slate-100">
-              {followUps.map((item) => {
-                const dueKey = indiaDate(new Date(item.dueAt));
-                const label = item.overdue
-                  ? "Overdue"
-                  : dueKey === todayKey
-                    ? "Due today"
-                    : "Upcoming";
-                return (
-                  <Link
-                    key={item.id}
-                    href={item.href}
-                    className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
-                  >
-                    <div
-                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${item.overdue ? "bg-rose-50 text-rose-700" : dueKey === todayKey ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}
-                    >
-                      <Clock3 size={16} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[10px] font-semibold text-slate-800">
-                          {item.lead.referenceNumber}
-                        </span>
-                        <span className="truncate text-[10px] text-slate-500">
-                          {item.lead.businessName}
-                        </span>
-                      </div>
-                      <p className="mt-1 truncate text-[10px] text-slate-500">
-                        {item.assignee} · {item.note}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <span
-                        className={`rounded-full px-2 py-1 text-[9px] font-semibold ${item.overdue ? "bg-rose-50 text-rose-700" : dueKey === todayKey ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}
-                      >
-                        {label}
-                      </span>
-                      <p className="mt-1 text-[9px] text-slate-400">
-                        {dateTimeFormat.format(new Date(item.dueAt))}
-                      </p>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          ) : (
-            <Empty text="No pending follow-ups due in the next 14 days" />
-          )}
-        </Panel>
-      </section>
-
-      <Panel
-        title="Recent business records"
-        subtitle="New leads, orders and issued invoices in selected period"
-      >
-        <div className="mb-4 flex flex-wrap gap-1 rounded-lg bg-[#1F1F23] p-1">
-          {(
-            [
-              ["leads", "Leads"],
-              ["orders", "Sales orders"],
-              ["invoices", "Invoices"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => setRecentTab(key)}
-              className={`rounded-md px-3 py-1.5 text-[10px] font-medium transition ${recentTab === key ? "text-white bg-[#9D174D] shadow-sm" : "text-slate-500 hover:text-slate-300"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="overflow-x-auto">
-          <RecentTable tab={recentTab} rows={recentRows} />
-        </div>
-      </Panel>
-    </div>
-  );
-}
-
-function Empty({ text }: { text: string }) {
-  return (
-    <div className="grid h-full min-h-[100px] place-items-center text-center text-xs text-slate-500">
-      {text}
-    </div>
-  );
-}
-function ProductTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: Array<{ payload?: ProductRow }>;
-}) {
-  const product = payload?.[0]?.payload;
-  return active && product ? (
-    <div className="rounded-lg border border-[#3e3f47] bg-[#2c2e35] px-3 py-2.5 text-[10px] shadow-lg">
-      <p className="max-w-[210px] truncate font-semibold text-slate-300">
-        {product.name}
-      </p>
-      <p className="mt-1 text-slate-400">SKU {product.sku}</p>
-      <p className="mt-1.5 text-slate-400">
-        Net quantity <strong>{integer.format(product.quantity)}</strong>
-      </p>
-      <p className="mt-0.5 text-slate-400">
-        Net billed value <strong>{money(product.amount)}</strong>
-      </p>
-    </div>
-  ) : null;
-}
-function InventoryStat({
-  label,
-  value,
-  icon: Icon,
-}: {
-  label: string;
-  value: string;
-  icon: typeof Package;
-}) {
-  return (
-    <div className="rounded-xl border border-[#D9A3BA] hover:border-[#9D174D] bg-[#fff] p-3 transition">
-      <div className="flex items-center justify-between">
-        <span className="text-[9px] font-medium text-slate-500">{label}</span>
-        <Icon size={14} className="text-slate-400" />
-      </div>
-      <p className="mt-2 text-lg font-semibold tracking-tight text-slate-900">
-        {value}
-      </p>
-    </div>
-  );
-}
-function StatusList({
-  values,
-  order,
-  href,
-  icon: Icon,
-}: {
-  values: Record<string, number>;
-  order: string[];
-  href: string;
-  icon: typeof FileText;
-}) {
-  return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-      {order.map((status, index) => (
-        <Link
-          key={status}
-          href={href}
-          className="rounded-xl border border-[#D9A3BA] bg-[#fff] p-3 transition hover:border-[#9D174D]"
-        >
-          <div className="flex items-center justify-between">
-            <Icon
-              size={14}
-              className={index === 2 ? "text-emerald-500" : "text-slate-600"}
-            />
-            <ArrowRight size={12} className="text-slate-600" />
-          </div>
-          <p className="mt-3 text-xl font-semibold text-slate-600">
-            {integer.format(values[status] ?? 0)}
-          </p>
-          <p className="mt-1 text-[9px] font-medium text-slate-500">
-            {titleCase(status)}
-          </p>
-        </Link>
-      ))}
-    </div>
-  );
-}
-function ActivityIcon({ kind }: { kind: string }) {
-  const Icon =
-    kind === "lead" || kind === "assignment"
-      ? Users
-      : kind === "order"
-        ? ShoppingCart
-        : kind === "dispatch"
-          ? Package
-          : kind === "invoice"
-            ? IndianRupee
-            : kind === "payment"
-              ? Wallet
-              : Layers3;
-  return (
-    <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#1F1F23] text-[#bf2a66]">
-      <Icon size={14} />
-    </div>
-  );
-}
-function RecentTable({ tab, rows }: { tab: string; rows: RecentRow[] }) {
-  if (!rows.length)
-    return <Empty text={`No ${tab} in the selected date range`} />;
-  return (
-    <table className="w-full min-w-[580px] text-left">
-      <thead>
-        <tr className="border-b border-[#56575E] text-[9px] uppercase tracking-wider text-slate-200">
-          <th className="pb-3 font-medium">Reference</th>
-          <th className="pb-3 font-medium">Business</th>
-          <th className="pb-3 font-medium">Status</th>
-          <th className="pb-3 text-right font-medium">Date / value</th>
-          <th className="pb-3 text-right font-medium">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => {
-          const href =
-            tab === "leads"
-              ? `/admin/leads/${row.id}`
-              : tab === "orders"
-                ? `/admin/orders/${row.id}`
-                : `/admin/invoices/${row.id}`;
-          return (
-            <tr key={row.id} className="border-b border-[#56575E] last:border-0">
-              <td className="py-3 text-xs font-semibold text-slate-300">
-                {row.reference}
-              </td>
-              <td className="max-w-[260px] truncate py-3 text-xs text-slate-300">
-                {row.business}
-              </td>
-              <td className="py-3">
-                <span className="rounded-full bg-[#1F1F23] px-2 py-1 text-[9px] font-medium text-slate-300">
-                  {titleCase(row.status)}
-                </span>
-              </td>
-              <td className="py-3 text-right text-xs text-slate-300">
-                {row.amount !== undefined
-                  ? money(row.amount)
-                  : dateFormat.format(new Date(row.date))}
-              </td>
-              <td className="py-3 text-right">
-                <Link
-                  href={href}
-                  className="text-[10px] font-medium text-[#9D174D] hover:underline"
-                >
-                  View
-                </Link>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
+  return <main className="mx-auto max-w-[1600px] space-y-5 pb-8">
+    <header className="rounded-2xl border border-slate-200 bg-white px-4 py-5 shadow-[0_2px_12px_rgba(15,23,42,.035)] sm:px-6 sm:py-6"><div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-center"><div className="min-w-0"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.16em] text-rose-800"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Super Admin overview</div><h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-900 sm:text-[28px]">Business Overview</h1><p className="mt-1 text-sm text-slate-500">Monitor performance, operations and workforce from one place, {adminName}.</p></div><div className="flex flex-wrap items-center gap-2">
+      {tab !== "hrms" && <><label className="relative"><span className="sr-only">Reporting period</span><select value={preset} onChange={(event) => { setPreset(event.target.value); if (event.target.value !== "custom") setCustom(rangeFor(event.target.value)); }} className="h-10 min-w-[142px] appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-xs font-medium text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-rose-300"><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="month">This month</option><option value="lastMonth">Last month</option><option value="year">This year</option><option value="custom">Custom range</option></select><ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-3.5 text-slate-400" /></label>{preset === "custom" && <div className="flex items-center gap-1.5"><input aria-label="Start date" type="date" value={custom.from} max={custom.to || todayKey()} onChange={(event) => setCustom((current) => ({ ...current, from: event.target.value }))} className="h-10 w-[125px] rounded-lg border border-slate-200 px-2 text-xs text-slate-700 focus-visible:ring-2 focus-visible:ring-rose-300" /><span className="text-slate-400">–</span><input aria-label="End date" type="date" value={custom.to} min={custom.from} max={todayKey()} onChange={(event) => setCustom((current) => ({ ...current, to: event.target.value }))} className="h-10 w-[125px] rounded-lg border border-slate-200 px-2 text-xs text-slate-700 focus-visible:ring-2 focus-visible:ring-rose-300" /></div>}</>}
+      <button type="button" onClick={refreshCurrent} disabled={activeLoading} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:border-rose-200 hover:text-rose-800 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"><RefreshCw size={14} className={activeLoading ? "animate-spin motion-reduce:animate-none" : ""} /> <span className="hidden sm:inline">Refresh</span></button>
+    </div></div><div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500"><span className="inline-flex items-center gap-1.5"><CalendarDays size={13} />{tab === "hrms" ? nowLabel : dateLabel}</span>{updatedAt && <span>Updated {new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(updatedAt)}</span>}</div></header>
+    {business?.isDemoData && tab === "sales" && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">The company profile is marked Demo/Test. Treat these financial figures as test data.</div>}
+    <nav aria-label="Business modules" role="tablist" className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_2px_10px_rgba(15,23,42,.025)] scrollbar-thin">
+      {tabDefinitions.map((item, index) => { const Icon = item.icon; const selected = tab === item.id; return <button key={item.id} ref={(element) => { tabRefs.current[index] = element; }} type="button" role="tab" id={`business-tab-${item.id}`} aria-selected={selected} aria-controls="business-panel" tabIndex={selected ? 0 : -1} onClick={() => selectTab(item.id)} onKeyDown={(event) => handleTabKey(event, index)} className={`relative inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-semibold outline-none transition duration-200 motion-reduce:transition-none sm:px-4 ${selected ? "bg-rose-50 text-rose-900" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"} focus-visible:ring-2 focus-visible:ring-rose-300`}>{selected && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#9D174D]" />}<Icon size={16} strokeWidth={1.9} /><span>{item.label}</span></button>; })}
+    </nav>
+    {tab !== "hrms" && <p className="px-1 text-[11px] text-slate-500">The selected range applies to dated activity and transactions. Inventory balances are current; HRMS attendance is for today.</p>}
+    {tab === "hrms" && hrmsError && hrms && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">The latest HRMS refresh failed; previously loaded values are still shown.<button type="button" onClick={() => void loadHrms()} className="font-semibold underline underline-offset-2">Retry</button></div>}
+    {tab !== "hrms" && businessError && business && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">The latest overview refresh failed; previously loaded values are still shown.<button type="button" onClick={() => void loadBusiness()} className="font-semibold underline underline-offset-2">Retry</button></div>}
+    <section role="tabpanel" id="business-panel" aria-labelledby={`business-tab-${tab}`} tabIndex={0} className="min-w-0 outline-none">
+      {tab === "hrms" ? hrmsLoading && !hrms ? <SkeletonModule /> : hrmsError && !hrms ? <ErrorPanel onRetry={() => void loadHrms()} /> : hrms ? <HrmsDashboard data={hrms} /> : <SkeletonModule /> : businessLoading && !business ? <SkeletonModule /> : businessError && !business ? <ErrorPanel onRetry={() => void loadBusiness()} /> : business ? tab === "inventory" ? <InventoryDashboard data={business} /> : tab === "crm" ? <CrmDashboard data={business} reducedMotion={reducedMotion} /> : <SalesDashboard data={business} reducedMotion={reducedMotion} /> : <SkeletonModule />}
+    </section>
+  </main>;
 }
