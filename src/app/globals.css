@@ -109,4 +109,36 @@
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
+
+  .admin-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+  .admin-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .admin-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .admin-scrollbar::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: #cbd5e1;
+  }
+
+  .admin-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
+
+  .admin-scrollbar::-webkit-scrollbar-corner,
+  .admin-scrollbar::-webkit-scrollbar-button {
+    background: transparent;
+  }
+
+  .admin-scrollbar::-webkit-scrollbar-button {
+    display: none;
+  }
 }
