@@ -80,71 +80,73 @@ export default function GenerateDispatchInvoice({
   if (existingInvoiceId)
     return (
       <a
-        className="text-sm underline text-pink-600"
+        className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-[#9D174D] transition hover:border-rose-200 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9D174D]/30"
         href={`/admin/invoices/${existingInvoiceId}`}
       >
         View invoice
       </a>
     );
   return (
-    <div className="mt-3">
+    <div className="w-full">
       <button
         onClick={() => setOpen(!open)}
-        className="rounded border border-[#9D174D] px-3 py-2 text-sm text-[#9D174D]"
+        aria-expanded={open}
+        className="inline-flex min-h-9 items-center justify-center rounded-lg border border-[#9D174D]/25 bg-white px-3 text-xs font-semibold text-[#9D174D] shadow-sm transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9D174D]/30"
       >
-        Generate Invoice
+        {open ? "Close invoice preview" : "Prepare invoice draft"}
       </button>
       {open && (
-        <div className="mt-3 rounded border-l border-slate-300 bg-[#fffdfd] p-4">
-          <p className="font-medium">Dispatch invoice preview</p>
-          <p className="mt-1 text-xs text-slate-500">
+        <div className="admin-scrollbar mt-3 max-h-[70vh] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
+          <p className="font-semibold text-slate-900">Dispatch invoice preview</p>
+          <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">
             Invoice quantities and quoted prices come from the confirmed
             dispatch and Sales Order. Enter professionally reviewed
             place-of-supply details; the application does not infer statutory
             treatment.
           </p>
-          <div className="mt-3 flex flex-wrap items-end gap-3">
-            <label className="text-sm">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <label className="text-xs font-semibold text-slate-700">
               Supply treatment
               <select
                 value={treatment}
                 onChange={(e) => setTreatment(e.target.value)}
-                className="mt-1 block rounded border bg-white p-2"
+                className="mt-1.5 block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-800 shadow-sm outline-none focus:border-[#9D174D] focus:ring-2 focus:ring-[#9D174D]/15"
               >
                 <option value="">Select treatment</option>
                 <option value="INTRA_STATE">Intra-state (CGST + SGST)</option>
                 <option value="INTER_STATE">Inter-state (IGST)</option>
               </select>
             </label>
-            <label className="text-sm">
+            <label className="text-xs font-semibold text-slate-700">
               Place of supply
               <input
                 value={placeOfSupply}
                 onChange={(e) => setPlaceOfSupply(e.target.value)}
-                className="mt-1 block rounded border p-2 bg-white"
+                className="mt-1.5 block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-800 shadow-sm outline-none focus:border-[#9D174D] focus:ring-2 focus:ring-[#9D174D]/15"
               />
             </label>
-            <label className="text-sm">
+            <label className="text-xs font-semibold text-slate-700">
               State code
               <input
                 maxLength={2}
                 value={stateCode}
                 onChange={(e) => setStateCode(e.target.value)}
-                className="mt-1 block w-24 rounded border p-2 bg-white"
+                className="mt-1.5 block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-800 shadow-sm outline-none focus:border-[#9D174D] focus:ring-2 focus:ring-[#9D174D]/15"
               />
             </label>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700">
               <input
                 type="checkbox"
                 checked={reverseCharge}
                 onChange={(e) => setReverseCharge(e.target.checked)}
+                className="size-4 accent-[#9D174D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9D174D]/30"
               />
               Reverse charge
             </label>
             <button
               disabled={busy}
               onClick={() => void runPreview()}
-              className="rounded bg-[#9D174D] px-3 py-2 text-sm text-white"
+              className="min-h-10 rounded-lg bg-[#9D174D] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#861440] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9D174D]/30 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy ? "Loading…" : "Preview"}
             </button>
@@ -152,7 +154,7 @@ export default function GenerateDispatchInvoice({
           {chargeConfigs.length > 0 && (
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {chargeConfigs.map((c: any) => (
-                <label key={c.id} className="text-sm">
+                <label key={c.id} className="rounded-lg border border-slate-200 bg-white p-3 text-xs font-semibold text-slate-700">
                   {c.label}
                   {c.isTaxable ? " (taxable)" : ""}
                   <input
@@ -167,7 +169,7 @@ export default function GenerateDispatchInvoice({
                         [c.id]: e.target.value,
                       })
                     }
-                    className="mt-1 block w-full rounded border p-2 bg-white"
+                    className="mt-1.5 block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-800 outline-none focus:border-[#9D174D] focus:ring-2 focus:ring-[#9D174D]/15"
                   />
                 </label>
               ))}
@@ -196,9 +198,9 @@ export default function GenerateDispatchInvoice({
                   {treatment}
                 </p>
               </div>
-              <div className="mt-3 overflow-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
+              <div className="admin-scrollbar mt-3 overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                <table className="w-full min-w-[1000px] text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500">
                     <tr className="border-b">
                       {[
                         "Product / SKU",
@@ -222,7 +224,7 @@ export default function GenerateDispatchInvoice({
                   </thead>
                   <tbody>
                     {preview.rows.map((row) => (
-                      <tr className="border-b" key={row.salesOrderItemId}>
+                      <tr className="border-b border-slate-100 text-slate-700" key={row.salesOrderItemId}>
                         <td className="p-2">
                           {row.productName} / {row.sku}
                         </td>
@@ -246,7 +248,7 @@ export default function GenerateDispatchInvoice({
                   </tbody>
                 </table>
               </div>
-              <div className="mt-3 ml-auto max-w-sm space-y-1 text-right text-sm">
+              <div className="mt-3 ml-auto max-w-sm space-y-1 rounded-xl border border-slate-200 bg-white p-4 text-right text-sm text-slate-600">
                 <p>Taxable: ₹{preview.totals.taxableSubtotal}</p>
                 <p>
                   CGST ₹{preview.totals.cgstTotal} · SGST ₹
@@ -269,7 +271,7 @@ export default function GenerateDispatchInvoice({
               <button
                 disabled={busy}
                 onClick={() => void createDraft()}
-                className="mt-3 rounded bg-emerald-700 px-3 py-2 text-sm text-white"
+                className="mt-3 min-h-10 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/30 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Create invoice draft for review
               </button>

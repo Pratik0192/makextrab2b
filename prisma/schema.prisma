@@ -1189,6 +1189,7 @@ model User {
   payslipsGenerated                    PayslipDocument[]               @relation("PayslipGeneratedBy")
   payslipsPublished                    PayslipDocument[]               @relation("PayslipPublishedBy")
   loginAttempts                        LoginAttempt[]                  @relation("LoginAttemptUser")
+  passwordManagerAuditEvents           PasswordManagerAuditEvent[]
   createdAt                            DateTime                        @default(now())
   updatedAt                            DateTime                        @updatedAt
 
@@ -2989,8 +2990,30 @@ model PasswordManagerEntry {
   id        String   @id @default(cuid())
   name      String   @unique
   password  String   @db.Text
+  email     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([name])
+  @@index([email])
+}
+
+model PasswordManagerPinAttempt {
+  id              String    @id
+  failedAttempts  Int       @default(0)
+  windowStartedAt DateTime  @default(now())
+  lockedUntil     DateTime?
+  updatedAt       DateTime  @updatedAt
+}
+
+model PasswordManagerAuditEvent {
+  id                String   @id @default(cuid())
+  actorId           String   @db.Uuid
+  credentialEntryId String?
+  action            String
+  createdAt         DateTime @default(now())
+  actor             User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt])
+  @@index([credentialEntryId, createdAt])
 }

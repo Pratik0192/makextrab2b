@@ -11,6 +11,7 @@ export interface Warehouse {
   contactPhone: string | null;
   isActive: boolean;
   stockRecordCount?: number;
+  movementCount?: number;
   createdAt: string;
   updatedAt: string;
 }

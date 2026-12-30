@@ -4,6 +4,7 @@ import type { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import type { AuthenticatedUser } from "@/types/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import { PASSWORD_MANAGER_VAULT_COOKIE, passwordManagerVaultCookieOptions } from "@/lib/password-manager-vault";
 
 export { hashPassword, verifyPassword } from "@/lib/password";
 
@@ -118,6 +119,7 @@ export async function getAuthenticatedUserFromRequest(
 
 export function clearAuthCookies(response: NextResponse): void {
   response.cookies.set(AUTH_COOKIE_NAME, "", { ...getSessionCookieOptions(), maxAge: 0 });
+  response.cookies.set(PASSWORD_MANAGER_VAULT_COOKIE, "", { ...passwordManagerVaultCookieOptions(), maxAge: 0 });
   // Clear the legacy cookie too so logout removes sessions from the previous auth flow.
   response.cookies.set("token", "", {
     httpOnly: true,

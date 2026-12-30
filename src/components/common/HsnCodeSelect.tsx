@@ -29,6 +29,8 @@ export type HsnCodeSelectProps = {
   label?: string;
   helperText?: string;
   disabled?: boolean;
+  labelClassName?: string;
+  triggerClassName?: string;
 };
 
 const labelClass = "mb-1.5 block text-xs font-medium text-[#9D174D]";
@@ -46,6 +48,8 @@ export function HsnCodeSelect({
   label = "HSN Code",
   helperText = "Optional. HSN tax details can also be managed in Product Tax Mapping.",
   disabled = false,
+  labelClassName,
+  triggerClassName,
 }: HsnCodeSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -60,7 +64,7 @@ export function HsnCodeSelect({
 
   return (
     <div className="sm:col-span-2 lg:col-span-1">
-      <span className={labelClass}>{label}</span>
+      <span className={labelClassName ?? labelClass}>{label}</span>
       <Popover
         open={open}
         onOpenChange={(next) => {
@@ -75,7 +79,7 @@ export function HsnCodeSelect({
             aria-label="Select HSN code"
             aria-expanded={open}
             disabled={disabled}
-            className="h-10 w-full justify-between rounded-full border-[#D4D4D8] bg-[#fff] px-3 text-left font-normal text-gray-600 hover:border-[#D4D4D8] hover:bg-[#fff] focus:bg-[#fff]"
+            className={triggerClassName ?? "h-10 w-full justify-between rounded-full border-[#D4D4D8] bg-[#fff] px-3 text-left font-normal text-gray-600 hover:border-[#D4D4D8] hover:bg-[#fff] focus:bg-[#fff]"}
           >
             <span className="truncate text-slate-400">
               {selected
@@ -94,14 +98,14 @@ export function HsnCodeSelect({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-[#D4D4D8] bg-[#fff] p-2"
+          className="w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
         >
           <input
             autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={searchPlaceholder}
-            className="mb-2 h-9 w-full rounded-xl border border-[#D4D4D8] bg-[#fff] px-3 text-sm text-gray-200 outline-none focus:border-[#D9A3BA]"
+            className="mb-2 h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#9D174D] focus:ring-2 focus:ring-[#9D174D]/15"
           />
           {loading ? (
             <p className="p-3 text-sm text-slate-500">Loading HSN/SAC codes…</p>
