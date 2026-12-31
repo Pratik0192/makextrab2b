@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowLeftRight,
@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  ChevronDown,
   History,
   LoaderCircle,
   PackageCheck,
@@ -120,6 +121,11 @@ export default function InventoryPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [mode, setMode] = useState<Mode | null>(null);
+  const [openHeaderMenu, setOpenHeaderMenu] = useState<"operations" | "history" | null>(null);
+  const headerMenuAreaRef = useRef<HTMLDivElement | null>(null);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  const operationsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const historyTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [ledger, setLedger] = useState<StockLedger[] | null>(null);
   const [ledgerBalance, setLedgerBalance] = useState<StockBalance | null>(null);
@@ -194,6 +200,48 @@ export default function InventoryPage() {
 
   useEffect(() => void load(), [load]);
   useEffect(() => void loadSummary(), [loadSummary]);
+  useEffect(() => {
+    if (!openHeaderMenu) return;
+    const focusFirstItem = requestAnimationFrame(() => {
+      headerMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    });
+    const onPointerDown = (event: PointerEvent) => {
+      if (!headerMenuAreaRef.current?.contains(event.target as Node)) setOpenHeaderMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        const trigger = openHeaderMenu === "operations" ? operationsTriggerRef.current : historyTriggerRef.current;
+        setOpenHeaderMenu(null);
+        trigger?.focus();
+        return;
+      }
+      if (event.key === "Tab" && headerMenuRef.current?.contains(document.activeElement)) {
+        setOpenHeaderMenu(null);
+        return;
+      }
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const menu = headerMenuRef.current;
+      if (!menu?.contains(document.activeElement)) return;
+      const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+      if (!items.length) return;
+      const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+      let nextIndex = currentIndex;
+      if (event.key === "ArrowDown") nextIndex = (currentIndex + 1) % items.length;
+      if (event.key === "ArrowUp") nextIndex = (currentIndex - 1 + items.length) % items.length;
+      if (event.key === "Home") nextIndex = 0;
+      if (event.key === "End") nextIndex = items.length - 1;
+      event.preventDefault();
+      items[nextIndex]?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      cancelAnimationFrame(focusFirstItem);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openHeaderMenu]);
   useEffect(() => {
     Promise.all([
       listWarehouses({ pageSize: 100, active: true }),
@@ -329,7 +377,7 @@ export default function InventoryPage() {
   return (
     <section className="mx-auto max-w-[1500px] space-y-6 pb-8">
       <header className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 items-start gap-4">
             <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#9D174D]/[0.08] text-[#9D174D]">
               <Boxes size={23} strokeWidth={1.8} />
@@ -340,24 +388,40 @@ export default function InventoryPage() {
               <p className="mt-1 max-w-2xl text-sm text-slate-500">Manage stock availability, warehouse inventory and traceable stock movements.</p>
             </div>
           </div>
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Stock operations</span>
-              <button onClick={() => start("in")} className={primaryButton}><ArrowDownToLine size={16} /> Stock in</button>
-              <button onClick={() => start("out")} className={quietButton}><ArrowUpFromLine size={16} /> Stock out</button>
-              <button onClick={() => start("adjustment")} className={quietButton}><SlidersHorizontal size={16} /> Adjustment</button>
+          <div ref={headerMenuAreaRef} className="relative z-30 flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
+            <div className="relative">
               <button
-                onClick={() => {
-                  setTransferForm({ productId: "", sourceWarehouseId: "", destinationWarehouseId: "", quantity: "", reference: "", notes: "" });
-                  setTransferOpen(true);
-                }}
+                ref={historyTriggerRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={openHeaderMenu === "history"}
+                aria-controls="inventory-history-menu"
+                onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpenHeaderMenu("history"); } }}
+                onClick={() => setOpenHeaderMenu((current) => current === "history" ? null : "history")}
                 className={quietButton}
-              ><ArrowLeftRight size={16} /> Transfer</button>
+              ><History size={16} />History<ChevronDown size={15} className={`transition-transform ${openHeaderMenu === "history" ? "rotate-180" : ""}`} /></button>
+              {openHeaderMenu === "history" && <div id="inventory-history-menu" ref={headerMenuRef} role="menu" aria-label="Inventory history" className="absolute right-0 top-full z-[70] mt-2 w-72 max-w-[calc(100vw_-_2rem)] overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10">
+                <button type="button" role="menuitem" onClick={() => { setOpenHeaderMenu(null); void showLedger(); }} className="flex w-full items-start gap-3 rounded-md px-3 py-3 text-left transition hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"><span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-slate-100 text-slate-600"><History size={16}/></span><span className="min-w-0"><span className="block text-sm font-semibold text-slate-800">Stock ledger</span><span className="mt-0.5 block text-xs leading-5 text-slate-500">View recorded stock movements.</span></span></button>
+                <button type="button" role="menuitem" onClick={() => { setOpenHeaderMenu(null); void showTransfers(); }} className="flex w-full items-start gap-3 rounded-md px-3 py-3 text-left transition hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"><span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-slate-100 text-slate-600"><ArrowLeftRight size={16}/></span><span className="min-w-0"><span className="block text-sm font-semibold text-slate-800">Transfer history</span><span className="mt-0.5 block text-xs leading-5 text-slate-500">View completed warehouse transfers.</span></span></button>
+              </div>}
             </div>
-            <div className="flex flex-wrap items-center gap-2 xl:pl-1">
-              <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-400">History</span>
-              <button onClick={() => void showLedger()} className={quietButton}><History size={16} /> Stock ledger</button>
-              <button onClick={() => void showTransfers()} className={quietButton}><ArrowLeftRight size={16} /> Transfer history</button>
+            <div className="relative">
+              <button
+                ref={operationsTriggerRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={openHeaderMenu === "operations"}
+                aria-controls="inventory-operations-menu"
+                onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpenHeaderMenu("operations"); } }}
+                onClick={() => setOpenHeaderMenu((current) => current === "operations" ? null : "operations")}
+                className={primaryButton}
+              ><SlidersHorizontal size={16} />Stock operations<ChevronDown size={15} className={`transition-transform ${openHeaderMenu === "operations" ? "rotate-180" : ""}`} /></button>
+              {openHeaderMenu === "operations" && <div id="inventory-operations-menu" ref={headerMenuRef} role="menu" aria-label="Stock operations" className="absolute right-0 top-full z-[70] mt-2 w-72 max-w-[calc(100vw_-_2rem)] overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10">
+                <button type="button" role="menuitem" onClick={() => { setOpenHeaderMenu(null); start("in"); }} className="flex w-full items-start gap-3 rounded-md px-3 py-3 text-left transition hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"><span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-emerald-50 text-emerald-700"><ArrowDownToLine size={16}/></span><span className="min-w-0"><span className="block text-sm font-semibold text-slate-800">Stock in</span><span className="mt-0.5 block text-xs leading-5 text-slate-500">Receive stock into a warehouse.</span></span></button>
+                <button type="button" role="menuitem" onClick={() => { setOpenHeaderMenu(null); start("out"); }} className="flex w-full items-start gap-3 rounded-md px-3 py-3 text-left transition hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"><span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-amber-50 text-amber-700"><ArrowUpFromLine size={16}/></span><span className="min-w-0"><span className="block text-sm font-semibold text-slate-800">Stock out</span><span className="mt-0.5 block text-xs leading-5 text-slate-500">Remove available stock.</span></span></button>
+                <button type="button" role="menuitem" onClick={() => { setOpenHeaderMenu(null); start("adjustment"); }} className="flex w-full items-start gap-3 rounded-md px-3 py-3 text-left transition hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"><span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-violet-50 text-violet-700"><SlidersHorizontal size={16}/></span><span className="min-w-0"><span className="block text-sm font-semibold text-slate-800">Stock adjustment</span><span className="mt-0.5 block text-xs leading-5 text-slate-500">Correct inventory quantities.</span></span></button>
+                <button type="button" role="menuitem" onClick={() => { setOpenHeaderMenu(null); setTransferForm({ productId: "", sourceWarehouseId: "", destinationWarehouseId: "", quantity: "", reference: "", notes: "" }); setTransferOpen(true); }} className="flex w-full items-start gap-3 rounded-md px-3 py-3 text-left transition hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"><span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-sky-50 text-sky-700"><ArrowLeftRight size={16}/></span><span className="min-w-0"><span className="block text-sm font-semibold text-slate-800">Transfer stock</span><span className="mt-0.5 block text-xs leading-5 text-slate-500">Move stock between warehouses.</span></span></button>
+              </div>}
             </div>
           </div>
         </div>

@@ -9,16 +9,21 @@ import {
   ArrowUpRight,
   Building2,
   CalendarClock,
+  CircleCheck,
+  CircleX,
   Check,
   CheckCircle2,
   CircleAlert,
   Clock3,
+  Contact,
   ExternalLink,
   FileText,
   Flag,
   Globe2,
   History,
+  Info,
   LayoutGrid,
+  LoaderCircle,
   Mail,
   MapPin,
   Package,
@@ -27,7 +32,9 @@ import {
   Plus,
   ShieldCheck,
   Tag,
+  Truck,
   UserRound,
+  UserRoundCheck,
   X,
 } from "lucide-react";
 import { getAdminLead } from "@/services/lead.service";
@@ -133,6 +140,44 @@ export default function AdminLeadDetailPage({
   const [conversionData, setConversionData] = useState<Record<string, string>>(
     {},
   );
+  const conversionDialogRef = useRef<HTMLFormElement | null>(null);
+  const conversionCloseRef = useRef<HTMLButtonElement | null>(null);
+  const conversionBusyRef = useRef(false);
+  useEffect(() => {
+    conversionBusyRef.current = conversionBusy;
+  }, [conversionBusy]);
+  useEffect(() => {
+    if (!conversionOpen) return;
+    const priorFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    requestAnimationFrame(() => conversionCloseRef.current?.focus());
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (!conversionBusyRef.current) {
+          setConversionOpen(false);
+          setConversionError("");
+        }
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const dialog = conversionDialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"));
+      if (!focusable.length) { event.preventDefault(); dialog.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+      priorFocus?.focus();
+    };
+  }, [conversionOpen]);
   const [duplicateMatches, setDuplicateMatches] = useState<
     Array<{
       id: string;
@@ -454,7 +499,8 @@ export default function AdminLeadDetailPage({
     }
   }
   async function convertLead() {
-    if (!lead) return;
+    if (!lead || conversionBusyRef.current) return;
+    conversionBusyRef.current = true;
     const currentLead = lead;
     setConversionBusy(true);
     setConversionError("");
@@ -468,9 +514,24 @@ export default function AdminLeadDetailPage({
     } catch (e) {
       setConversionError(apiErrorMessage(e, "Lead could not be converted."));
     } finally {
+      conversionBusyRef.current = false;
       setConversionBusy(false);
     }
   }
+  const conversionChecklist = [
+    { type: "BUSINESS_DETAILS", label: "Business details" },
+    { type: "CONTACT_DETAILS", label: "Contact details" },
+    { type: "GST_CERTIFICATE", label: "GST certificate" },
+    { type: "GSTIN", label: "GSTIN" },
+    { type: "BUSINESS_LEGITIMACY", label: "Business legitimacy" },
+    { type: "BUYER_APPROVAL", label: "Buyer approval" },
+  ].map((item) => ({
+    ...item,
+    status: item.type === "BUYER_APPROVAL"
+      ? lead?.buyerApprovalStatus ?? "NOT_RECORDED"
+      : lead?.verificationChecks?.find((check) => check.checkType === item.type)?.status ?? "NOT_RECORDED",
+  }));
+  const verifiedChecklistCount = conversionChecklist.filter((item) => item.status === "VERIFIED" || item.status === "APPROVED").length;
   return (
     <div className="mx-auto w-full max-w-[1500px] space-y-4 text-slate-800">
       <ConfirmDialog open={mergeConfirmOpen} onOpenChange={setMergeConfirmOpen} title="Merge these leads?" description={mergeOtherLead && lead ? `Merge ${mergePrimaryId === id ? mergeOtherLead.referenceNumber : lead.referenceNumber} into ${mergePrimaryId === id ? lead.referenceNumber : mergeOtherLead.referenceNumber}? This cannot be undone.` : "This action cannot be undone."} confirmText="Confirm merge" variant="destructive" onConfirm={async () => { setMergeConfirmOpen(false); await submitMerge(); }} />
@@ -509,6 +570,7 @@ export default function AdminLeadDetailPage({
                     deliveryContactName: lead.deliveryContactName || lead.buyerName,
                     deliveryContactPhone: lead.deliveryContactPhone || lead.mobile,
                   });
+                  setConversionError("");
                   setConversionOpen(true);
                 }}
                 className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#9D174D] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#83133f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2"
@@ -539,93 +601,91 @@ export default function AdminLeadDetailPage({
       </div>
 
       {conversionOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="convert-title"
-          className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
-        >
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-lg bg-white p-6">
-            <h2 id="convert-title" className="text-xl font-semibold">
-              Review customer details
-            </h2>
-            <p className="my-2 text-sm text-slate-500">
-              Corrected values are saved on the Customer record. The original
-              lead remains unchanged.
-            </p>
-            <p className="mb-3 text-xs">
-              Lead: {lead.referenceNumber} · Approval:{" "}
-              {lead.buyerApprovalStatus || "PENDING"}
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {(
-                [
-                  ["businessName", "Business name"],
-                  ["buyerName", "Buyer name"],
-                  ["mobile", "Mobile"],
-                  ["whatsappNumber", "WhatsApp"],
-                  ["email", "Email"],
-                  ["gstin", "GSTIN"],
-                  ["city", "City"],
-                  ["state", "State"],
-                  ["pincode", "Pincode"],
-                  ["businessAddress", "Billing address"],
-                  ["deliveryAddress", "Shipping address"],
-                  ["deliveryCity", "Shipping city"],
-                  ["deliveryState", "Shipping state"],
-                  ["deliveryPincode", "Shipping postal code"],
-                  ["deliveryContactName", "Shipping contact person"],
-                  ["deliveryContactPhone", "Shipping contact phone"],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className="text-xs text-slate-600">
-                  {label}
-                  <input
-                    value={conversionData[key] || ""}
-                    onChange={(e) =>
-                      setConversionData((current) => ({
-                        ...current,
-                        [key]: e.target.value,
-                      }))
-                    }
-                    className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm bg-white"
-                  />
-                </label>
-              ))}
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-2 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !conversionBusy) { setConversionOpen(false); setConversionError(""); } }}>
+          <form ref={conversionDialogRef} role="dialog" aria-modal="true" aria-labelledby="convert-title" tabIndex={-1} onSubmit={(event) => { event.preventDefault(); void convertLead(); }} className="flex max-h-[90vh] max-h-[90dvh] w-full max-w-[960px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <header className="shrink-0 border-b border-slate-200 bg-white px-4 py-4 sm:px-6">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-rose-50 text-[#9D174D]"><UserRoundCheck size={21}/></span>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold tracking-[.2em] text-[#9D174D]">CUSTOMER ONBOARDING</p>
+                    <h2 id="convert-title" className="mt-1 text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">Review customer details</h2>
+                    <p className="mt-1 text-sm text-slate-500">Verify and confirm the customer information before conversion.</p>
+                  </div>
+                </div>
+                <button ref={conversionCloseRef} type="button" aria-label="Close review customer details" disabled={conversionBusy} onClick={() => { setConversionOpen(false); setConversionError(""); }} className="grid size-9 shrink-0 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:opacity-50"><X size={18}/></button>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                <span className="text-xs text-slate-500">Lead reference</span>
+                <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800">{lead.referenceNumber}</span>
+                <span className="ml-1 text-xs text-slate-500">Buyer approval</span>
+                <StatusBadge status={lead.buyerApprovalStatus ?? null}/>
+              </div>
+              <div className="mt-3 flex items-start gap-2 rounded-lg border border-sky-100 bg-sky-50 px-3 py-2.5 text-xs leading-5 text-sky-900"><Info size={15} className="mt-0.5 shrink-0 text-sky-700"/><p>Corrected values are saved on the Customer record. The original lead remains unchanged.</p></div>
+            </header>
+
+            <div className="admin-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
+              <div className="grid gap-4">
+                <section className="rounded-xl border border-slate-200 p-4 sm:p-5">
+                  <SectionHeading icon={<Building2 size={16}/>} title="Business information"/>
+                  <div className="grid gap-4 pt-4 sm:grid-cols-2">
+                    <ConversionField label="Business name" value={conversionData.businessName ?? ""} required onChange={(value) => setConversionData((current) => ({ ...current, businessName: value }))}/>
+                    <ConversionField label="Buyer name" value={conversionData.buyerName ?? ""} required onChange={(value) => setConversionData((current) => ({ ...current, buyerName: value }))}/>
+                    <ConversionField label="GSTIN" value={conversionData.gstin ?? ""} onChange={(value) => setConversionData((current) => ({ ...current, gstin: value }))} hint="Optional"/>
+                  </div>
+                </section>
+
+                <section className="rounded-xl border border-slate-200 p-4 sm:p-5">
+                  <SectionHeading icon={<Contact size={16}/>} title="Contact information"/>
+                  <div className="grid gap-4 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <ConversionField label="Mobile" value={conversionData.mobile ?? ""} required type="tel" onChange={(value) => setConversionData((current) => ({ ...current, mobile: value }))}/>
+                    <ConversionField label="WhatsApp" value={conversionData.whatsappNumber ?? ""} type="tel" onChange={(value) => setConversionData((current) => ({ ...current, whatsappNumber: value }))} hint="Optional"/>
+                    <ConversionField label="Email" value={conversionData.email ?? ""} required type="email" onChange={(value) => setConversionData((current) => ({ ...current, email: value }))}/>
+                  </div>
+                </section>
+
+                <section className="rounded-xl border border-slate-200 p-4 sm:p-5">
+                  <SectionHeading icon={<MapPin size={16}/>} title="Billing address"/>
+                  <div className="grid gap-4 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <ConversionField className="sm:col-span-2 lg:col-span-3" label="Billing address" value={conversionData.businessAddress ?? ""} required multiline onChange={(value) => setConversionData((current) => ({ ...current, businessAddress: value }))}/>
+                    <ConversionField label="City" value={conversionData.city ?? ""} required onChange={(value) => setConversionData((current) => ({ ...current, city: value }))}/>
+                    <ConversionField label="State" value={conversionData.state ?? ""} required onChange={(value) => setConversionData((current) => ({ ...current, state: value }))}/>
+                    <ConversionField label="Pincode" value={conversionData.pincode ?? ""} required inputMode="numeric" onChange={(value) => setConversionData((current) => ({ ...current, pincode: value }))}/>
+                  </div>
+                </section>
+
+                <section className="rounded-xl border border-slate-200 p-4 sm:p-5">
+                  <SectionHeading icon={<Truck size={16}/>} title="Shipping information"/>
+                  <div className="grid gap-4 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <ConversionField className="sm:col-span-2 lg:col-span-3" label="Shipping address" value={conversionData.deliveryAddress ?? ""} required multiline onChange={(value) => setConversionData((current) => ({ ...current, deliveryAddress: value }))}/>
+                    <ConversionField label="Shipping city" value={conversionData.deliveryCity ?? ""} required onChange={(value) => setConversionData((current) => ({ ...current, deliveryCity: value }))}/>
+                    <ConversionField label="Shipping state" value={conversionData.deliveryState ?? ""} required onChange={(value) => setConversionData((current) => ({ ...current, deliveryState: value }))}/>
+                    <ConversionField label="Shipping postal code" value={conversionData.deliveryPincode ?? ""} required inputMode="numeric" onChange={(value) => setConversionData((current) => ({ ...current, deliveryPincode: value }))}/>
+                  </div>
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                    <ConversionField label="Shipping contact person" value={conversionData.deliveryContactName ?? ""} onChange={(value) => setConversionData((current) => ({ ...current, deliveryContactName: value }))} hint="Optional"/>
+                    <ConversionField label="Shipping contact phone" value={conversionData.deliveryContactPhone ?? ""} type="tel" onChange={(value) => setConversionData((current) => ({ ...current, deliveryContactPhone: value }))} hint="Optional"/>
+                  </div>
+                </section>
+
+                <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <SectionHeading icon={<ShieldCheck size={16}/>} title="Verification checklist"/>
+                    <span className="text-xs font-medium text-slate-500">{verifiedChecklistCount} of {conversionChecklist.length} verified</span>
+                  </div>
+                  <div className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white px-3">
+                    {conversionChecklist.map((item) => <ConversionVerificationRow key={item.type} label={item.label} status={item.status}/>) }
+                  </div>
+                </section>
+                {conversionError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-800">{conversionError}</p>}
+              </div>
             </div>
-            <div className="mt-4 rounded bg-slate-50 p-3 text-xs">
-              <strong>Verification checklist</strong>
-              {(lead.verificationChecks || []).map((check) => (
-                <p key={check.checkType}>
-                  {labelFor(check.checkType)}: {labelFor(check.status)}
-                </p>
-              ))}
-              <p>
-                Buyer approval:{" "}
-                {labelFor(lead.buyerApprovalStatus || "PENDING")}
-              </p>
-            </div>
-            {conversionError && (
-              <p role="alert" className="mt-3 text-sm text-rose-700">
-                {conversionError}
-              </p>
-            )}
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                onClick={() => setConversionOpen(false)}
-                className="rounded border px-4 py-2 text-sm"
-              >
-                Close
-              </button>
-              <button
-                disabled={conversionBusy}
-                onClick={() => void convertLead()}
-                className="rounded bg-[#9D174D] px-4 py-2 text-sm text-white disabled:opacity-50"
-              >
-                {conversionBusy ? "Converting…" : "Confirm conversion"}
-              </button>
-            </div>
-          </div>
+
+            <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+              <button type="button" disabled={conversionBusy} onClick={() => { setConversionOpen(false); setConversionError(""); }} className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={conversionBusy} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#9D174D] px-4 text-sm font-semibold text-white transition hover:bg-[#83133f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-400">{conversionBusy ? <><LoaderCircle size={16} className="animate-spin"/>Converting…</> : <><UserRoundCheck size={16}/>Confirm conversion</>}</button>
+            </footer>
+          </form>
         </div>
       )}
 
@@ -1854,6 +1914,53 @@ export default function AdminLeadDetailPage({
 
 function SummaryMetric({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4"><div className="flex items-center gap-2"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-rose-50 text-[#9D174D]">{icon}</span><p className="text-[11px] font-medium text-slate-500">{label}</p></div><p className="mt-3 break-words text-sm font-semibold text-slate-900">{value}</p></article>;
+}
+
+function SectionHeading({ icon, title }: { icon: ReactNode; title: string }) {
+  return <div className="flex items-center gap-2 border-b border-slate-100 pb-3"><span className="grid size-7 place-items-center rounded-md bg-rose-50 text-[#9D174D]">{icon}</span><h3 className="text-sm font-semibold text-slate-900">{title}</h3></div>;
+}
+
+function ConversionField({
+  label,
+  value,
+  onChange,
+  required = false,
+  type = "text",
+  multiline = false,
+  inputMode,
+  hint,
+  className = "",
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  required?: boolean;
+  type?: "text" | "email" | "tel";
+  multiline?: boolean;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
+  hint?: string;
+  className?: string;
+}) {
+  const fieldId = `conversion-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const sharedClass = "mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#9D174D] focus:ring-2 focus:ring-rose-100";
+  return <label htmlFor={fieldId} className={`block min-w-0 text-xs font-medium text-slate-700 ${className}`}>
+    <span className="flex items-center gap-1.5">{label}{required && <span aria-label="required" className="text-rose-700">*</span>}{hint && <span className="font-normal text-slate-400">{hint}</span>}</span>
+    {multiline
+      ? <textarea id={fieldId} required={required} rows={2} value={value} onChange={(event) => onChange(event.target.value)} className={`${sharedClass} min-h-20 resize-y py-2.5`} />
+      : <input id={fieldId} required={required} type={type} inputMode={inputMode} value={value} onChange={(event) => onChange(event.target.value)} className={`${sharedClass} h-10`} />}
+  </label>;
+}
+
+function ConversionVerificationRow({ label, status }: { label: string; status: string }) {
+  const verified = status === "VERIFIED" || status === "APPROVED";
+  const failed = status === "REJECTED" || status === "FAILED";
+  const pending = status === "PENDING" || status === "NEEDS_MORE_INFORMATION" || status === "MORE_INFORMATION_REQUESTED";
+  const tone = verified ? "text-emerald-700" : failed ? "text-rose-700" : pending ? "text-amber-700" : "text-slate-500";
+  const Icon = verified ? CircleCheck : failed ? CircleX : pending ? Clock3 : CircleAlert;
+  return <div className="flex min-h-11 items-center justify-between gap-3 py-2 text-xs">
+    <span className="flex min-w-0 items-center gap-2 text-slate-700"><Icon size={15} className={`shrink-0 ${tone}`}/><span>{label}</span></span>
+    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${verified ? "bg-emerald-50 text-emerald-700" : failed ? "bg-rose-50 text-rose-700" : pending ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{status === "NOT_RECORDED" ? "Not recorded" : labelFor(status)}</span>
+  </div>;
 }
 
 function StatusBadge({ status }: { status?: string | null }) {

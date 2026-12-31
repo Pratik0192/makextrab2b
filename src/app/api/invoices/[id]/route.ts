@@ -14,6 +14,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await getAuthenticatedUserFromRequest(request); if (!user) return NextResponse.json({ error: "Authentication required." }, { status: 401 }); if (user.role !== "SUPER_ADMIN") return NextResponse.json({ error: "Only a Super Admin can edit a draft invoice." }, { status: 403 });
   const { id } = await params;
-  try { const body = await request.json(); const item = await updateInvoiceDraft(id, { treatment: body.treatment, charges: body.charges, dueDate: body.dueDate }, user.id); return NextResponse.json({ item }); }
+  try { const body = await request.json(); const item = await updateInvoiceDraft(id, { treatment: body.treatment, placeOfSupply: body.placeOfSupply, stateCode: body.stateCode, reverseCharge: body.reverseCharge, charges: body.charges, dueDate: body.dueDate }, user.id); return NextResponse.json({ item }); }
   catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Draft update failed." }, { status: 400 }); }
 }

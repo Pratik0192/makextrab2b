@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   ImagePlus,
   LoaderCircle,
+  Package,
   Plus,
   Search,
   Star,
@@ -581,16 +582,12 @@ export default function ProductsPage() {
           setDeleteTarget(null);
         }}
       />
-      <header className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:p-6">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[.16em] text-[#9D174D]">Catalogue management</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Products</h1>
-          <p className="mt-1 text-sm text-slate-500">Manage product details, wholesale pricing, images and storefront visibility.</p>
-        </div>
+      <header className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div className="flex min-w-0 items-center gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-rose-50 text-[#9D174D]"><Package size={20} /></span><div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#9D174D]">Catalogue management</p><h1 className="mt-0.5 text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">Products</h1><p className="mt-1 text-xs text-slate-500">Manage product details, wholesale pricing, images and storefront visibility.</p></div></div>
         <button
           type="button"
           onClick={startAdd}
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#9D174D] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#83133f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2"
+          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#9D174D] px-4 text-sm font-semibold text-white transition hover:bg-[#83133f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2"
         >
           <Plus size={16} /> Add product
         </button>
