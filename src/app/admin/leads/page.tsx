@@ -10,7 +10,6 @@ import {
   ArrowUpRight,
   Building2,
   Check,
-  ChevronDown,
   LoaderCircle,
   MapPin,
   Search,
@@ -20,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { getAdminLeads } from "@/services/lead.service";
+import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import { apiErrorMessage } from "@/services/service-utils";
 import type { Pagination } from "@/types/api";
 import type { LeadListItem, LeadSource, LeadStage } from "@/types/lead";
@@ -649,33 +649,12 @@ export default function AdminLeadsPage({
         }}
       />
 
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#9a7547]">
-            Customer &amp; sales
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#452d2d]">
-            Leads
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500">
-            Manage wholesale enquiries, track opportunities and assign leads to
-            your sales team.
-          </p>
-        </div>
-        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
-          <span className="grid size-9 place-items-center rounded-lg bg-rose-50 text-[#9D174D]">
-            <Users size={17} />
-          </span>
-          <div>
-            <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
-              Total leads
-            </p>
-            <p className="text-lg font-semibold leading-5 text-slate-900">
-              {pagination.total.toLocaleString("en-IN")}
-            </p>
-          </div>
-        </div>
-      </header>
+      <AdminPageHeader
+        title="Leads"
+        description="Manage wholesale enquiries, track opportunities and assign leads to your sales team."
+        icon={<Users size={20} />}
+        rightContent={<div className="text-left sm:text-right"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Total leads</p><p className="mt-0.5 text-lg font-semibold leading-5 tabular-nums text-slate-900">{pagination.total.toLocaleString("en-IN")}</p></div>}
+      />
 
       <section
         aria-label="Leads workspace"

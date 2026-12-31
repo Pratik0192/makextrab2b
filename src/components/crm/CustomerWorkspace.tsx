@@ -8,12 +8,13 @@ import {
   ArrowRight,
   ArrowUpRight,
   Building2,
+  ContactRound,
   MapPin,
   Search,
   SlidersHorizontal,
-  UsersRound,
   X,
 } from "lucide-react";
+import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import api from "@/lib/axios";
 import CustomerFilterDrawer, {
   type CustomerFilterKey,
@@ -263,39 +264,12 @@ export default function CustomerWorkspace() {
         onReset={resetFilters}
         activeCount={activeCount}
       />
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#9a7547]">
-            Customer &amp; sales
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#452d2d]">
-            Customers
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500">
-            Manage customer relationships, business profiles and sales
-            ownership.
-          </p>
-        </div>
-        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
-          <span className="grid size-9 place-items-center rounded-lg bg-rose-50 text-[#9D174D]">
-            <UsersRound size={17} />
-          </span>
-          <div>
-            <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
-              {hasFilters ? "Matching customers" : "Total customers"}
-            </p>
-            <p className="text-lg font-semibold leading-5 text-slate-900">
-              {loading ? (
-                <span className="inline-block h-5 w-10 animate-pulse rounded bg-slate-100 align-middle motion-reduce:animate-none" />
-              ) : error ? (
-                "—"
-              ) : (
-                total.toLocaleString("en-IN")
-              )}
-            </p>
-          </div>
-        </div>
-      </header>
+      <AdminPageHeader
+        title="Customers"
+        description="Manage customer relationships, business profiles and sales ownership."
+        icon={<ContactRound size={20} />}
+        rightContent={<div className="text-left sm:text-right"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{hasFilters ? "Matching customers" : "Total customers"}</p><p className="mt-0.5 text-lg font-semibold leading-5 tabular-nums text-slate-900">{loading ? <span className="inline-block h-5 w-10 animate-pulse rounded bg-slate-100 align-middle motion-reduce:animate-none" /> : error ? "—" : total.toLocaleString("en-IN")}</p></div>}
+      />
 
       <section
         aria-label="Customer directory"

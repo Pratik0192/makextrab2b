@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, ArrowRight, ArrowUpRight, CalendarClock, Inbox, MapPin, Search, SlidersHorizontal, UserRoundX, X } from "lucide-react";
 import api from "@/lib/axios";
+import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import LostLeadFilterDrawer, { type LostLeadFilterKey } from "@/components/leads/LostLeadFilterDrawer";
 
 type LostLead = {
@@ -126,17 +127,12 @@ export default function LostLeadsWorkspace({ detailBase, salesExecutive = false 
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 text-slate-800">
       <LostLeadFilterDrawer open={filtersOpen} onOpenChange={setFiltersOpen} values={values} onChange={setFilter} onReset={resetFilters} activeCount={activeCount} executives={executives} showExecutive={!salesExecutive} />
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#9a7547]">Customer &amp; sales</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#452d2d]">Lost Leads</h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500">Review lost opportunities, understand loss reasons and manage scheduled reactivations.</p>
-        </div>
-        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
-          <span className="grid size-9 place-items-center rounded-lg bg-rose-50 text-[#9D174D]"><UserRoundX size={17} /></span>
-          <div><p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{hasFilters ? "Matching leads" : "Total lost leads"}</p><p className="text-lg font-semibold leading-5 text-slate-900">{loading ? <span className="inline-block h-5 w-10 animate-pulse rounded bg-slate-100 align-middle motion-reduce:animate-none" /> : total.toLocaleString("en-IN")}</p></div>
-        </div>
-      </header>
+      <AdminPageHeader
+        title="Lost Leads"
+        description="Review lost opportunities, understand loss reasons and manage scheduled reactivations."
+        icon={<UserRoundX size={20} />}
+        rightContent={<div className="text-left sm:text-right"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{hasFilters ? "Matching leads" : "Total lost leads"}</p><p className="mt-0.5 text-lg font-semibold leading-5 tabular-nums text-slate-900">{loading ? <span className="inline-block h-5 w-10 animate-pulse rounded bg-slate-100 align-middle motion-reduce:animate-none" /> : total.toLocaleString("en-IN")}</p></div>}
+      />
 
       <section aria-label="Lost leads workspace" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 p-3 sm:p-4">

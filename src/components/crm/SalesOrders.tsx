@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
+import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import {
   AlertCircle,
   ArrowLeft,
@@ -275,25 +276,12 @@ export default function SalesOrders() {
     };
     return (
       <div className="mx-auto max-w-[1500px] space-y-4 text-slate-800">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#9a7547]">
-              Customer &amp; sales
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#452d2d]">
-              Sales Orders
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm text-slate-500">
-              Manage customer orders, order values and stock reservations.
-            </p>
-          </div>
-          <Link
-            href={`${base}/orders/create`}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#9D174D] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#83133f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2"
-          >
-            <ShoppingCart size={15} /> Create sales order
-          </Link>
-        </header>
+        <AdminPageHeader
+          title="Sales Orders"
+          description="Manage customer orders, order values and stock reservations."
+          icon={<ShoppingCart size={20} />}
+          rightContent={<Link href={`${base}/orders/create`} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#9D174D] px-4 text-sm font-semibold text-white transition hover:bg-[#83133f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2"><ShoppingCart size={16} />Create sales order</Link>}
+        />
         <section
           aria-label="Sales order summary"
           className="grid grid-cols-2 gap-3 xl:grid-cols-4"

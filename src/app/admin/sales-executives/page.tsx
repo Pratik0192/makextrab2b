@@ -8,11 +8,13 @@ import {
   Search,
   ShieldCheck,
   UserRoundCheck,
+  UserRoundCog,
   UserRoundPlus,
   UserRoundX,
   UsersRound,
   X,
 } from "lucide-react";
+import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import api from "@/lib/axios";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -251,26 +253,12 @@ export default function SalesExecutivesPage() {
         }
       />
 
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#9a7547]">
-            Customer &amp; sales
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#452d2d]">
-            Sales Executives
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500">
-            Manage your sales team, account access and lead assignments.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(true)}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#9D174D] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#83133f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2"
-        >
-          <UserRoundPlus size={15} /> Add executive
-        </button>
-      </header>
+      <AdminPageHeader
+        title="Sales Executives"
+        description="Manage your sales team, account access and lead assignments."
+        icon={<UserRoundCog size={20} />}
+        rightContent={<button type="button" onClick={() => setDrawerOpen(true)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#9D174D] px-4 text-sm font-semibold text-white transition hover:bg-[#83133f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2"><UserRoundPlus size={16} />Add executive</button>}
+      />
 
       {loading ? (
         <section
