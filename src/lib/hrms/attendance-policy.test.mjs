@@ -88,6 +88,9 @@ test("late duration uses readable hours and minutes", () => {
   for (const [minutes, expected] of [[0, "0 minutes"], [1, "1 minute"], [60, "1 hour"], [62, "1 hour 2 minutes"], [302, "5 hours 2 minutes"], [-2, "0 minutes"]]) {
     assert.equal(formatLateDuration(minutes), expected);
   }
+  for (const [minutes, expected] of [[null, "0 mins"], [undefined, "0 mins"], [0, "0 mins"], [1, "1 min"], [47, "47 mins"], [60, "1 hr"], [61, "1 hr 1 min"], [86, "1 hr 26 mins"], [120, "2 hrs"], [304, "5 hrs 4 mins"], [501, "8 hrs 21 mins"]]) {
+    assert.equal(formatLateDuration(minutes, "compact"), expected);
+  }
 });
 
 test("attendance date follows Asia/Kolkata, including midnight boundary", () => {

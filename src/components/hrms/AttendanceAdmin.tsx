@@ -274,7 +274,7 @@ export default function AttendanceAdmin() {
     pendingCorrections: "Pending corrections",
   };
   return (
-    <main className="min-h-screen bg-[#f6f5f3] p-5 text-slate-900 sm:p-8">
+    <main className="min-h-screen bg-[#f6f5f3] text-slate-900">
       <div className="mx-auto max-w-7xl space-y-6">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>

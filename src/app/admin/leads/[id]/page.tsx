@@ -133,6 +133,8 @@ export default function AdminLeadDetailPage({
   const [followDate, setFollowDate] = useState("");
   const [followNote, setFollowNote] = useState("");
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [buyerApprovalBusy, setBuyerApprovalBusy] = useState(false);
+  const buyerApprovalBusyRef = useRef(false);
   const [tagInput, setTagInput] = useState("");
   const [conversionOpen, setConversionOpen] = useState(false);
   const [conversionBusy, setConversionBusy] = useState(false);
@@ -311,6 +313,46 @@ export default function AdminLeadDetailPage({
       setLead((current) => current ? { ...current, activities: latest.activities } : current);
     } catch {
       toast.error("The action succeeded, but the activity timeline could not be refreshed.");
+    }
+  }
+  async function saveBuyerDecision() {
+    if (!lead || buyerApprovalBusyRef.current) return;
+    const decision = document.getElementById("buyer-decision");
+    const reasonInput = document.getElementById("buyer-reason");
+    if (!(decision instanceof HTMLSelectElement) || !(reasonInput instanceof HTMLInputElement)) return;
+
+    const requestedStatus = decision.value;
+    const reason = reasonInput.value;
+    buyerApprovalBusyRef.current = true;
+    setBuyerApprovalBusy(true);
+    try {
+      const response = await api.patch(`/api/admin/leads/${lead.id}/verification`, {
+        action: "approval",
+        status: requestedStatus,
+        reason,
+      });
+      const updatedStatus = response.data?.data?.buyerApprovalStatus;
+      if (typeof updatedStatus !== "string") {
+        throw new Error("The approval response did not include a buyer status.");
+      }
+
+      setLead((current) => current ? {
+        ...current,
+        buyerApprovalStatus: updatedStatus,
+        buyerApprovalReason: reason.trim() || null,
+      } : current);
+      toast.success("Buyer status updated.");
+
+      try {
+        setLead(await getAdminLead(lead.id));
+      } catch {
+        toast.error("Buyer status was updated, but the lead details could not be refreshed.");
+      }
+    } catch {
+      toast.error("Buyer decision failed. A rejection reason is required.");
+    } finally {
+      buyerApprovalBusyRef.current = false;
+      setBuyerApprovalBusy(false);
     }
   }
   async function beginMerge(matchId: string, candidateId: string) {
@@ -1456,6 +1498,7 @@ export default function AdminLeadDetailPage({
           <div className="mt-4 flex flex-wrap gap-2">
             <select
               id="buyer-decision"
+              disabled={buyerApprovalBusy}
               className="rounded border p-2 text-xs bg-white"
             >
               <option value="APPROVED">Approve buyer</option>
@@ -1467,33 +1510,16 @@ export default function AdminLeadDetailPage({
             <input
               id="buyer-reason"
               placeholder="Decision note (rejection reason required)"
+              disabled={buyerApprovalBusy}
               className="min-w-64 flex-1 rounded border p-2 text-xs bg-white"
             />
             <button
-              onClick={async () => {
-                const status = (
-                  document.getElementById("buyer-decision") as HTMLSelectElement
-                ).value;
-                const reason = (
-                  document.getElementById("buyer-reason") as HTMLInputElement
-                ).value;
-                try {
-                  await api.patch(`/api/admin/leads/${lead.id}/verification`, {
-                    action: "approval",
-                    status,
-                    reason,
-                  });
-                  await refreshLeadActivity();
-                  toast.success("Buyer status updated.");
-                } catch {
-                  toast.error(
-                    "Buyer decision failed. A rejection reason is required.",
-                  );
-                }
-              }}
-              className="rounded bg-[#9D174D] px-3 py-2 text-xs text-white"
+              type="button"
+              onClick={() => void saveBuyerDecision()}
+              disabled={buyerApprovalBusy}
+              className="rounded bg-[#9D174D] px-3 py-2 text-xs text-white disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Save buyer decision
+              {buyerApprovalBusy ? "Saving…" : "Save buyer decision"}
             </button>
           </div>
         )}

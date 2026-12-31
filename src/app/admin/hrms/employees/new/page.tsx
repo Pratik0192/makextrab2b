@@ -1,2 +1,2 @@
-import AdminWorkspace from "@/components/hrms/AdminWorkspace";
-export default function HrmsNewEmployeePage() { return <AdminWorkspace mode="new" />; }
+import EmployeeOnboardingForm from "@/components/hrms/EmployeeOnboardingForm";
+export default function HrmsNewEmployeePage() { return <EmployeeOnboardingForm presentation="page" />; }

@@ -9,6 +9,7 @@ import {
 } from "@/lib/hrms/mediapipe-client";
 import { ATTENDANCE_FORM_HEADERS } from "@/lib/hrms/attendance-policy";
 import { formatLateDuration } from "@/lib/hrms/schedule";
+import { CalendarDays, RefreshCw } from "lucide-react";
 
 type Point = { x: number; y: number };
 type Landmarker = LocalFaceLandmarker;
@@ -28,6 +29,13 @@ type Correction = {
   status: string;
   createdAt: string;
   reviewRemarks: string | null;
+};
+type AttendanceEligibility = {
+  status: "AVAILABLE" | "WEEKLY_OFF" | "APPROVED_FULL_DAY_LEAVE" | "UNAVAILABLE";
+  message: string | null;
+  leaveTypeName: string | null;
+  leaveIsPaid: boolean | null;
+  halfDayLeave: boolean;
 };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const day = () =>
@@ -139,8 +147,12 @@ export default function AttendanceCapture() {
     busyRef = useRef(false);
   const [attendance, setAttendance] = useState<Attendance | null>(null),
     [history, setHistory] = useState<Attendance[]>([]);
-  const [weeklyOffToday, setWeeklyOffToday] = useState(false),
-    [scheduleDate, setScheduleDate] = useState(day());
+  const [eligibility, setEligibility] = useState<AttendanceEligibility | null>(null),
+    [eligibilityError, setEligibilityError] = useState("");
+  const [scheduleDate, setScheduleDate] = useState(day());
+  const observedCalendarDateRef = useRef(day());
+  const scheduleDateRef = useRef(day());
+  const eligibilityRefreshBusyRef = useRef(false);
   const [corrections, setCorrections] = useState<Correction[]>([]);
   const [capturedFace, setCapturedFace] = useState<File | null>(null),
     [capturedFacePreview, setCapturedFacePreview] = useState<string | null>(
@@ -168,8 +180,16 @@ export default function AttendanceCapture() {
       });
       setAttendance(response.data.today);
       setHistory(response.data.history || []);
-      setWeeklyOffToday(Boolean(response.data.weeklyOffToday));
-      setScheduleDate(response.data.scheduleDate || day());
+      const nextEligibility = response.data.eligibility as AttendanceEligibility | undefined;
+      if (!nextEligibility || !["AVAILABLE", "WEEKLY_OFF", "APPROVED_FULL_DAY_LEAVE", "UNAVAILABLE"].includes(nextEligibility.status)) {
+        throw new Error("Attendance eligibility could not be determined. Retry to check again.");
+      }
+      setEligibility(nextEligibility);
+      setEligibilityError("");
+      const nextScheduleDate = response.data.scheduleDate || day();
+      setScheduleDate(nextScheduleDate);
+      scheduleDateRef.current = nextScheduleDate;
+      observedCalendarDateRef.current = day();
       setError("");
       void api
         .get("/api/hrms/me/attendance/corrections", {
@@ -178,13 +198,53 @@ export default function AttendanceCapture() {
         .then((result) => setCorrections(result.data.items || []))
         .catch(() => undefined);
     } catch (e) {
-      setError(errorMessage(e));
+      setEligibility(null);
+      setEligibilityError(errorMessage(e));
     } finally {
       setLoading(false);
     }
   }
   useEffect(() => {
     void load();
+    const refreshEligibility = async () => {
+      if (eligibilityRefreshBusyRef.current) return;
+      eligibilityRefreshBusyRef.current = true;
+      try {
+        const response = await api.get("/api/hrms/me/attendance?eligibilityOnly=true", {
+          headers: { "Cache-Control": "no-store" },
+        });
+        const nextEligibility = response.data.eligibility as AttendanceEligibility | undefined;
+        if (!nextEligibility || !["AVAILABLE", "WEEKLY_OFF", "APPROVED_FULL_DAY_LEAVE", "UNAVAILABLE"].includes(nextEligibility.status)) {
+          throw new Error("Attendance eligibility could not be determined. Retry to check again.");
+        }
+        setEligibility(nextEligibility);
+        setEligibilityError("");
+        const nextScheduleDate = response.data.scheduleDate || day();
+        if (nextScheduleDate !== scheduleDateRef.current) {
+          scheduleDateRef.current = nextScheduleDate;
+          await load();
+        } else {
+          setScheduleDate(nextScheduleDate);
+        }
+      } catch (e) {
+        setEligibility(null);
+        setEligibilityError(errorMessage(e));
+      } finally {
+        eligibilityRefreshBusyRef.current = false;
+      }
+    };
+    const refreshOnReturn = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const dateTimer = window.setInterval(() => {
+      const currentDate = day();
+      if (currentDate !== observedCalendarDateRef.current) {
+        observedCalendarDateRef.current = currentDate;
+        void load();
+      } else if (document.visibilityState === "visible") {
+        void refreshEligibility();
+      }
+    }, 60_000);
     const updatePreviewOrientation = () =>
       setPortraitPreview(
         isMobileViewport() && window.innerHeight > window.innerWidth,
@@ -192,13 +252,25 @@ export default function AttendanceCapture() {
     updatePreviewOrientation();
     window.addEventListener("resize", updatePreviewOrientation);
     window.addEventListener("orientationchange", updatePreviewOrientation);
+    window.addEventListener("focus", refreshOnReturn);
+    document.addEventListener("visibilitychange", refreshOnReturn);
     return () => {
+      window.clearInterval(dateTimer);
       window.removeEventListener("resize", updatePreviewOrientation);
       window.removeEventListener("orientationchange", updatePreviewOrientation);
+      window.removeEventListener("focus", refreshOnReturn);
+      document.removeEventListener("visibilitychange", refreshOnReturn);
       void stopCamera();
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (eligibility?.status === "AVAILABLE" || phase === "idle") return;
+    void stopCamera();
+    clearCapturedFace();
+    setPhase("idle");
+  }, [eligibility?.status, phase]);
 
   async function stopCamera() {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -210,6 +282,7 @@ export default function AttendanceCapture() {
   }
 
   async function startCamera() {
+    if (loading || eligibilityError || eligibility?.status !== "AVAILABLE") return;
     setError("");
     try {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
@@ -284,7 +357,7 @@ export default function AttendanceCapture() {
   }
 
   async function captureFace() {
-    if (busyRef.current || !videoRef.current || !landmarkerRef.current) return;
+    if (busyRef.current || loading || eligibilityError || eligibility?.status !== "AVAILABLE" || !videoRef.current || !landmarkerRef.current) return;
     setError("");
     try {
       const result = landmarkerRef.current.detectForVideo(
@@ -318,7 +391,7 @@ export default function AttendanceCapture() {
   }
 
   async function submit() {
-    if (busyRef.current || !capturedFace) return;
+    if (busyRef.current || !capturedFace || loading || eligibilityError || eligibility?.status !== "AVAILABLE") return;
     setError("");
     busyRef.current = true;
     setPhase("verifying");
@@ -393,23 +466,25 @@ export default function AttendanceCapture() {
           dateStyle: "full",
           timeZone: "UTC",
         }).format(new Date(`${scheduleDate}T00:00:00.000Z`))}{" "}
-        · scheduled workday · India time
+        · {eligibility?.status === "WEEKLY_OFF" ? "weekly off" : eligibility?.status === "APPROVED_FULL_DAY_LEAVE" ? "approved leave" : eligibility?.status === "UNAVAILABLE" ? "schedule unavailable" : "scheduled workday"} · India time
       </p>
       {loading ? (
-        <p className="mt-3 text-sm text-slate-500">Loading your attendance…</p>
+        <p role="status" className="mt-3 text-sm text-slate-500">Loading your attendance eligibility…</p>
       ) : (
         <div className="mt-3 rounded-lg bg-slate-50 p-4 text-sm">
           <p>
             <strong>Status:</strong>{" "}
-            {attendance
+            {eligibility?.status === "WEEKLY_OFF"
+              ? "Weekly off"
+              : eligibility?.status === "APPROVED_FULL_DAY_LEAVE"
+                ? "On approved leave"
+                : attendance
               ? attendance.checkOutAt
                 ? "Checked out"
                 : isCheckedIn
                   ? usesAutomaticCheckout ? "Checked in · automatic checkout scheduled" : "Checked in"
                   : attendance.status
-              : weeklyOffToday
-                ? "Weekly off"
-                : "Not checked in"}
+              : "Not checked in"}
           </p>
           <p>
             <strong>Check-in:</strong>{" "}
@@ -419,7 +494,7 @@ export default function AttendanceCapture() {
                 })
               : "—"}{" "}
             {attendance?.lateMinutes
-              ? `· Late by ${formatLateDuration(attendance.lateMinutes)}`
+              ? `· Late by ${formatLateDuration(attendance.lateMinutes, "compact")}`
               : ""}
           </p>
           <p>
@@ -433,6 +508,41 @@ export default function AttendanceCapture() {
           </p>
         </div>
       )}
+      {!loading && eligibilityError && (
+        <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <span>Attendance eligibility could not be confirmed. {eligibilityError}</span>
+          <button type="button" onClick={() => void load()} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100">
+            <RefreshCw size={14} /> Retry
+          </button>
+        </div>
+      )}
+      {!loading && !eligibilityError && eligibility?.status === "WEEKLY_OFF" && (
+        <div role="status" className="mt-3 flex items-start gap-3 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm text-indigo-900">
+          <CalendarDays size={18} className="mt-0.5 shrink-0" />
+          <p>{eligibility.message || "Today is your scheduled weekly off. Attendance is not required."}</p>
+        </div>
+      )}
+      {!loading && !eligibilityError && eligibility?.status === "APPROVED_FULL_DAY_LEAVE" && (
+        <div role="status" className="mt-3 flex items-start gap-3 rounded-lg border border-sky-100 bg-sky-50 p-3 text-sm text-sky-900">
+          <CalendarDays size={18} className="mt-0.5 shrink-0" />
+          <div>
+            <p>{eligibility.message || "You are on approved leave today. No check-in is required."}</p>
+            {eligibility.leaveTypeName && <p className="mt-1 text-xs text-sky-800">{eligibility.leaveTypeName}{eligibility.leaveIsPaid === null ? "" : eligibility.leaveIsPaid ? " · Paid leave" : " · Unpaid leave"}</p>}
+          </div>
+        </div>
+      )}
+      {!loading && !eligibilityError && eligibility?.status === "UNAVAILABLE" && (
+        <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <span>{eligibility.message || "Your attendance schedule could not be determined."}</span>
+          <button type="button" onClick={() => void load()} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"><RefreshCw size={14} /> Retry</button>
+        </div>
+      )}
+      {!loading && !eligibilityError && eligibility?.status === "AVAILABLE" && eligibility.halfDayLeave && (
+        <div role="status" className="mt-3 flex items-start gap-3 rounded-lg border border-sky-100 bg-sky-50 p-3 text-sm text-sky-900">
+          <CalendarDays size={18} className="mt-0.5 shrink-0" />
+          <p>Approved half-day leave{eligibility.leaveTypeName ? ` · ${eligibility.leaveTypeName}` : ""}. Your existing half-day attendance rules still apply.</p>
+        </div>
+      )}
       {error && (
         <p
           role="alert"
@@ -441,7 +551,7 @@ export default function AttendanceCapture() {
           {error}
         </p>
       )}
-      {phase !== "idle" && (
+      {phase !== "idle" && eligibility?.status === "AVAILABLE" && !loading && !eligibilityError && (
         <div className="mt-4 space-y-3">
           {!capturedFace && (
             <div
@@ -516,7 +626,7 @@ export default function AttendanceCapture() {
             ))}
         </div>
       )}
-      {phase === "idle" && !attendance?.checkOutAt && !usesAutomaticCheckout && (
+      {phase === "idle" && eligibility?.status === "AVAILABLE" && !loading && !eligibilityError && !attendance?.checkOutAt && !usesAutomaticCheckout && (
         <button
           disabled={loading}
           onClick={() => void startCamera()}
@@ -525,7 +635,7 @@ export default function AttendanceCapture() {
           {isCheckedIn ? "Check Out" : "Check In"}
         </button>
       )}
-      {phase === "idle" && isCheckedIn && usesAutomaticCheckout && (
+      {phase === "idle" && eligibility?.status === "AVAILABLE" && isCheckedIn && usesAutomaticCheckout && (
         <p className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
           You are checked in. The system will close this attendance at the scheduled shift end; no checkout action is needed.
         </p>
@@ -551,7 +661,7 @@ export default function AttendanceCapture() {
                 </span>
                 <span>
                   {row.status}
-                  {row.lateMinutes ? ` · ${row.lateMinutes}m late` : ""}
+                  {row.lateMinutes ? ` · ${formatLateDuration(row.lateMinutes, "compact")} late` : ""}
                 </span>
                 <span>
                   {row.checkInAt

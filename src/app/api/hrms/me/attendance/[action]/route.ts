@@ -10,6 +10,7 @@ import { deleteEncryptedHrmsBiometricAsset, downloadPrivateHrmsDocument, uploadE
 import { logAttendanceDiagnostic } from "@/lib/hrms/attendance-diagnostics";
 import { attendanceDateForShift, lateMinutesAtShift } from "@/lib/hrms/schedule";
 import { attendancePolicyVersionForDate } from "@/lib/hrms/attendance-calculation";
+import { resolveAttendanceEligibility } from "@/lib/hrms/attendance-eligibility";
 import sharp from "sharp";
 
 export const runtime = "nodejs";
@@ -63,6 +64,21 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   logAttendanceDiagnostic("ATTENDANCE_VERIFY_START", diagnosticContext);
   logAttendanceDiagnostic("ATTENDANCE_EMPLOYEE_RESOLVED", diagnosticContext);
 
+  let attendanceEligibility: Awaited<ReturnType<typeof resolveAttendanceEligibility>> | null = null;
+  attendanceEligibility = await resolveAttendanceEligibility(prisma, attendanceEmployeeId, now);
+  if (attendanceEligibility.status === "WEEKLY_OFF") {
+      logAttendanceDiagnostic("ATTENDANCE_ACTION_INELIGIBLE", diagnosticContext, "SCHEDULED_WEEKLY_OFF");
+      return NextResponse.json({ error: action === "check-in" ? "Check-in is not allowed on your scheduled weekly off." : "Manual check-out is not allowed on your scheduled weekly off." }, { status: 409, headers });
+  }
+  if (attendanceEligibility.status === "APPROVED_FULL_DAY_LEAVE") {
+      logAttendanceDiagnostic("ATTENDANCE_ACTION_INELIGIBLE", diagnosticContext, "APPROVED_FULL_DAY_LEAVE");
+      return NextResponse.json({ error: action === "check-in" ? "Check-in is not allowed during approved full-day leave." : "Manual check-out is not allowed during approved full-day leave." }, { status: 409, headers });
+  }
+  if (attendanceEligibility.status !== "AVAILABLE") {
+      logAttendanceDiagnostic("ATTENDANCE_ACTION_INELIGIBLE", diagnosticContext, "SCHEDULE_UNAVAILABLE", "error");
+      return NextResponse.json({ error: attendanceEligibility.message || "Your attendance eligibility could not be determined. Please contact the administrator." }, { status: 409, headers });
+  }
+
   const form = await request.formData().catch(() => null);
   if (!form) logAttendanceDiagnostic("ATTENDANCE_MULTIPART_PARSE_FAILED", diagnosticContext, "MULTIPART_PARSE_FAILED", "error");
   const faceValues = form?.getAll("faceImage") ?? [];
@@ -86,11 +102,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   }
 
   const employee = await prisma.employee.findUnique({ where: { id: employeeLink.id }, select: { shiftId: true, shift: { select: { id: true, name: true, code: true, startTime: true, endTime: true, gracePeriodMinutes: true, isActive: true } }, weeklyOffDay: true, profilePhotoDocumentId: true, profilePhotoDocument: { select: { providerFileId: true, fileName: true, mimeType: true, type: true } }, faceEnrollments: { select: { status: true, activeEmployeeEnrollmentId: true, approvedProfilePhotoDocumentId: true }, orderBy: { createdAt: "desc" }, take: 1 } } });
-  if (!employee?.shift || !employee.weeklyOffDay) {
+  if (!employee) {
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.INVALID_ATTENDANCE_SEQUENCE, AttendanceEventType.ATTENDANCE_EXCEPTION, "EMPLOYEE_SCHEDULE_UNASSIGNED").catch(() => undefined);
     return NextResponse.json({ error: "Your shift and weekly off have not been assigned. Please contact the administrator." }, { status: 409, headers });
   }
-  const shift = employee.shift;
+  const shift = attendanceEligibility.shift;
+  if (!shift) {
+    return NextResponse.json({ error: "Your shift and weekly off have not been assigned. Please contact the administrator." }, { status: 409, headers });
+  }
   const enrollment = employee?.faceEnrollments[0];
   if (!enrollment) {
     await recordFailure(employeeLink.id, key, AttendanceExceptionType.MISSING_PROFILE_PHOTO, AttendanceEventType.ATTENDANCE_EXCEPTION, "FACE_ENROLLMENT_MISSING").catch(() => undefined);
@@ -126,7 +145,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   }
   logAttendanceDiagnostic("ATTENDANCE_CONFIGURATION_VALIDATED", diagnosticContext);
 
-  const currentShiftDate = attendanceDateForShift(now, employee.shift.startTime, employee.shift.endTime);
+  const currentShiftDate = attendanceEligibility.attendanceDate;
   let existing = action === "check-in"
     ? await prisma.dailyAttendance.findUnique({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: currentShiftDate } } })
     : await prisma.dailyAttendance.findFirst({ where: { employeeId: employeeLink.id, attendanceDate: { gte: new Date(currentShiftDate.getTime() - 86_400_000), lte: currentShiftDate }, checkInAt: { not: null }, checkOutAt: null }, orderBy: { attendanceDate: "desc" } });
@@ -215,11 +234,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       }
       if (action === "check-in" && attendanceDateForShift(new Date(), shift.startTime, shift.endTime).getTime() !== date.getTime()) throw new AttendanceError("The attendance day changed during verification. Please retry.", 409);
       if (action === "check-in") {
-        const assignment = await tx.employee.findUnique({ where: { id: employeeLink.id }, select: { shiftId: true, weeklyOffDay: true } });
-        if (assignment?.shiftId !== shift.id || assignment.weeklyOffDay !== employee.weeklyOffDay) throw new AttendanceError("Your work schedule changed during verification. Please retry.", 409);
+        const latestEligibility = await resolveAttendanceEligibility(tx, attendanceEmployeeId, new Date());
+        if (latestEligibility.status === "WEEKLY_OFF") throw new AttendanceError("Check-in is not allowed on your scheduled weekly off.", 409);
+        if (latestEligibility.status === "APPROVED_FULL_DAY_LEAVE") throw new AttendanceError("Check-in is not allowed during approved full-day leave.", 409);
+        if (latestEligibility.status !== "AVAILABLE") throw new AttendanceError(latestEligibility.message || "Your attendance eligibility could not be determined. Please contact the administrator.", 409);
+        if (latestEligibility.attendanceDate.getTime() !== date.getTime() || latestEligibility.shift?.id !== shift.id || latestEligibility.shift.startTime !== shift.startTime || latestEligibility.shift.endTime !== shift.endTime || latestEligibility.weeklyOffDay !== attendanceEligibility?.weeklyOffDay) throw new AttendanceError("Your work schedule changed during verification. Please retry.", 409);
         const lateMinutes = lateMinutesAtShift(now, shift.startTime, shift.gracePeriodMinutes, date);
         const policyVersion = attendancePolicyVersionForDate(date.toISOString().slice(0, 10));
-        const attendance = await tx.dailyAttendance.create({ data: { employeeId: employeeLink.id, attendanceDate: date, shiftId: shift.id, shiftCodeSnapshot: shift.code, shiftNameSnapshot: shift.name, shiftStartTimeSnapshot: shift.startTime, shiftEndTimeSnapshot: shift.endTime, shiftGracePeriodMinutesSnapshot: shift.gracePeriodMinutes, weeklyOffSnapshot: employee.weeklyOffDay, checkInAt: now, policyVersion, lateMinutes, status: lateMinutes > 0 ? "LATE" : "PRESENT", checkInVerificationStatus: AttendanceVerificationStatus.PASSED } });
+        const attendance = await tx.dailyAttendance.create({ data: { employeeId: employeeLink.id, attendanceDate: date, shiftId: shift.id, shiftCodeSnapshot: shift.code, shiftNameSnapshot: shift.name, shiftStartTimeSnapshot: shift.startTime, shiftEndTimeSnapshot: shift.endTime, shiftGracePeriodMinutesSnapshot: shift.gracePeriodMinutes, weeklyOffSnapshot: latestEligibility.weeklyOffDay, checkInAt: now, policyVersion, lateMinutes, status: lateMinutes > 0 ? "LATE" : "PRESENT", checkInVerificationStatus: AttendanceVerificationStatus.PASSED } });
         const event = await tx.attendanceEvent.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventType: AttendanceEventType.CHECK_IN_SUCCESS, occurredAt: now, idempotencyKey: key } });
         await tx.attendanceVerificationAttempt.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, status: AttendanceVerificationStatus.PASSED, score, threshold, durationMs } });
         await tx.attendanceEvidence.create({ data: { employeeId: employeeLink.id, attendanceId: attendance.id, eventId: event.id, type: AttendanceEvidenceType.CHECK_IN_FACE, providerFileId: faceAsset, mimeType: "application/octet-stream", bytes: faceBytes.length } });
@@ -227,6 +249,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         await invalidateCalculatedSummary(date);
         return attendance;
       }
+      const latestEligibility = await resolveAttendanceEligibility(tx, attendanceEmployeeId, new Date());
+      if (latestEligibility.status === "WEEKLY_OFF") throw new AttendanceError("Manual check-out is not allowed on your scheduled weekly off.", 409);
+      if (latestEligibility.status === "APPROVED_FULL_DAY_LEAVE") throw new AttendanceError("Manual check-out is not allowed during approved full-day leave.", 409);
+      if (latestEligibility.status !== "AVAILABLE") throw new AttendanceError(latestEligibility.message || "Your attendance eligibility could not be determined. Please contact the administrator.", 409);
       const changed = await tx.dailyAttendance.updateMany({ where: { employeeId: employeeLink.id, attendanceDate: date, checkInAt: { not: null }, checkOutAt: null }, data: { checkOutAt: now, checkoutSource: "MANUAL", checkOutVerificationStatus: AttendanceVerificationStatus.PASSED } });
       if (changed.count !== 1) throw new AttendanceError("This attendance action was already recorded.", 409);
       const updated = await tx.dailyAttendance.findUniqueOrThrow({ where: { employeeId_attendanceDate: { employeeId: employeeLink.id, attendanceDate: date } } });

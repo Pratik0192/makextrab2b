@@ -15,7 +15,7 @@ type Props = {
   cancelText?: string;
   variant?: "default" | "destructive";
   icon?: ReactNode;
-  onConfirm: () => void | Promise<void>;
+  onConfirm: () => void | boolean | Promise<void | boolean>;
 };
 
 export function ConfirmDialog({ open, onOpenChange, title, description, confirmText = "Confirm", cancelText = "Cancel", variant = "default", icon, onConfirm }: Props) {
@@ -23,7 +23,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmT
   async function confirm() {
     if (loading) return;
     setLoading(true);
-    try { await onConfirm(); onOpenChange(false); }
+    try { const result = await onConfirm(); if (result !== false) onOpenChange(false); }
     finally { setLoading(false); }
   }
   return <AlertDialog open={open} onOpenChange={next => { if (!loading) onOpenChange(next); }}>

@@ -1,2 +1,4 @@
 import AttendanceAdmin from "@/components/hrms/AttendanceAdmin";
-export default function HrmsAttendancePage() { return <AttendanceAdmin />; }
+export default function HrmsAttendancePage() {
+  return <AttendanceAdmin />;
+}

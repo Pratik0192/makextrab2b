@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { AttendanceCorrectionStatus, AttendanceStatus } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getOwnActiveEmployee, isHrmsAuthFailure, requireHrmsSelfService } from "@/lib/hrms/permissions";
-import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
-import { attendanceDateForShift, isWeeklyOffOn } from "@/lib/hrms/schedule";
+import { resolveAttendanceEligibility } from "@/lib/hrms/attendance-eligibility";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,11 +13,13 @@ export async function GET(request: NextRequest) {
   if (isHrmsAuthFailure(auth)) return auth;
   const employee = await getOwnActiveEmployee(auth);
   if (!employee) return NextResponse.json({ error: "No active employee profile is linked to this account." }, { status: 404, headers });
-  const employeeSchedule = await prisma.employee.findUnique({ where: { id: employee.id }, select: { weeklyOffDay: true, shift: { select: { id: true, name: true, code: true, startTime: true, endTime: true, gracePeriodMinutes: true } } } });
   const now = new Date();
-  const today = employeeSchedule?.shift ? attendanceDateForShift(now, employeeSchedule.shift.startTime, employeeSchedule.shift.endTime) : attendanceDateValue(now);
-  const weeklyOffToday = isWeeklyOffOn(today, employeeSchedule?.weeklyOffDay);
+  const eligibility = await resolveAttendanceEligibility(prisma, employee.id, now);
+  const today = eligibility.attendanceDate;
+  const weeklyOffToday = eligibility.status === "WEEKLY_OFF";
   const params = request.nextUrl.searchParams;
+  const eligibilityResponse = { status: eligibility.status, message: eligibility.message, leaveTypeName: eligibility.leave?.leaveTypeName ?? null, leaveIsPaid: eligibility.leave?.isPaid ?? null, halfDayLeave: eligibility.leave?.kind === "HALF_DAY" };
+  if (params.get("eligibilityOnly") === "true") return NextResponse.json({ eligibility: eligibilityResponse, scheduleDate: today.toISOString().slice(0, 10) }, { headers });
   const month = params.get("month");
   if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return NextResponse.json({ error: "Choose a valid attendance month." }, { status: 400, headers });
   const selectedStatus = params.get("status");
@@ -36,5 +37,5 @@ export async function GET(request: NextRequest) {
     prisma.dailyAttendance.findMany({ where, orderBy: { attendanceDate: "desc" }, skip: filtered ? (page - 1) * pageSize : 0, take: filtered ? pageSize : 31, select: { attendanceDate: true, checkInAt: true, checkOutAt: true, lateMinutes: true, status: true, policyVersion: true, checkoutSource: true, weeklyOffSnapshot: true, shiftNameSnapshot: true, shiftStartTimeSnapshot: true, shiftEndTimeSnapshot: true, corrections: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, reason: true, reviewRemarks: true, reviewedAt: true, createdAt: true } } } }),
   ]);
   const total = filtered ? await prisma.dailyAttendance.count({ where }) : history.length;
-  return NextResponse.json({ today: todayRecord, history, pagination: { page, pageSize: filtered ? pageSize : history.length, total, pages: Math.max(1, Math.ceil(total / (filtered ? pageSize : Math.max(1, history.length)))) }, schedule: employeeSchedule, scheduleDate: today.toISOString().slice(0, 10), weeklyOffToday }, { headers });
+  return NextResponse.json({ today: todayRecord, history, pagination: { page, pageSize: filtered ? pageSize : history.length, total, pages: Math.max(1, Math.ceil(total / (filtered ? pageSize : Math.max(1, history.length)))) }, schedule: eligibility.shift, scheduleDate: today.toISOString().slice(0, 10), weeklyOffToday, eligibility: eligibilityResponse }, { headers });
 }

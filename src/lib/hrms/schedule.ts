@@ -58,11 +58,16 @@ export function isWeeklyOffOn(attendanceDate: Date, weeklyOff: WeekDayValue | nu
   return weekdays[new Date(attendanceDate).getUTCDay()] === weeklyOff;
 }
 
-export function formatLateDuration(minutes: number): string {
-  const safeMinutes = Number.isFinite(minutes) ? Math.max(0, Math.floor(minutes)) : 0;
+export function formatLateDuration(
+  minutes?: number | null,
+  style: "long" | "compact" = "long",
+): string {
+  const safeMinutes = typeof minutes === "number" && Number.isFinite(minutes)
+    ? Math.max(0, Math.floor(minutes))
+    : 0;
   const hours = Math.floor(safeMinutes / 60), remainder = safeMinutes % 60;
   const units: string[] = [];
-  if (hours) units.push(`${hours} hour${hours === 1 ? "" : "s"}`);
-  if (remainder || !hours) units.push(`${remainder} minute${remainder === 1 ? "" : "s"}`);
+  if (hours) units.push(style === "compact" ? `${hours} hr${hours === 1 ? "" : "s"}` : `${hours} hour${hours === 1 ? "" : "s"}`);
+  if (remainder || !hours) units.push(style === "compact" ? `${remainder} min${remainder === 1 ? "" : "s"}` : `${remainder} minute${remainder === 1 ? "" : "s"}`);
   return units.join(" ");
 }

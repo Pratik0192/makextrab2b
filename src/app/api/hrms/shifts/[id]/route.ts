@@ -27,9 +27,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireHrmsAdmin(request); if (isHrmsAuthFailure(auth)) return auth;
   const { id } = await params;
-  const shift = await prisma.shift.findUnique({ where: { id }, select: { id: true, _count: { select: { employees: true } } } });
+  const shift = await prisma.shift.findUnique({ where: { id }, select: { id: true, _count: { select: { employees: true, attendance: true } } } });
   if (!shift) return NextResponse.json({ error: "Shift not found." }, { status: 404, headers });
   if (shift._count.employees) return NextResponse.json({ error: "This shift is assigned to employees. Deactivate it instead." }, { status: 409, headers });
+  if (shift._count.attendance) return NextResponse.json({ error: "This shift is referenced by historical attendance. Deactivate it instead to preserve its schedule history." }, { status: 409, headers });
+  const historicalAssignment = await prisma.employeeAssignmentHistory.findFirst({ where: { OR: [{ previousShiftId: id }, { newShiftId: id }] }, select: { id: true } });
+  if (historicalAssignment) return NextResponse.json({ error: "This shift is referenced by employee assignment history. Deactivate it instead to preserve the audit trail." }, { status: 409, headers });
   try {
     await prisma.shift.delete({ where: { id } });
     return NextResponse.json({ ok: true }, { headers });
