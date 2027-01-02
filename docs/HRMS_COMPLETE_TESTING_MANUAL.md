@@ -35,7 +35,7 @@ The current implementation has these important boundaries:
 - Monthly attendance summary calculation, approval, locking and reopening are available through the Attendance page. Payroll consumes current approved, locked summaries.
 - The later automatic-checkout and per-minute late-deduction policy is documented in [HRMS Attendance Policy Revision](./HRMS-ATTENDANCE-POLICY-REVISION.md). It remains disabled until an effective date is configured and the additive migration is deployed; verify the environment mode before attendance testing.
 - Salary configuration in the inspected implementation is based on server configuration, including `HRMS_FIXED_MONTHLY_SALARY` and the attendance policy settings. There is no separate employee salary-structure editor in the inspected HRMS routes.
-- Payroll statutory applicability is not calculated by the app. A Super Admin must record a statutory review before finalisation; that confirmation does not calculate or replace statutory deductions.
+- Attendance-based salary calculation. Statutory deductions and compliance are managed outside this module.
 - Payment recording records an external payment that has already occurred. It does not initiate bank/UPI transfers. Reversal reverses the application record; it does not move funds.
 - The Reports page links to existing registers. A complete dedicated report/export suite was not found. Mark exports as unavailable rather than expecting a file.
 - Audit is a read-only view over available HRMS audit/domain records. Login-attempt persistence depends on the corresponding migration being applied to the selected test database. Do not apply a migration as part of this manual.
@@ -131,7 +131,7 @@ Base URL in the links is `http://localhost:3000`. Substitute the actual developm
 | Employee payslips | Active employee with linked User | `/employee/hrms/payslips` | [My payslips](http://localhost:3000/employee/hrms/payslips) | Employee dashboard → Salary & payslips. Only published documents should appear. |
 | Payroll payments | `SUPER_ADMIN`, or `ACCOUNTS` with explicit permission | `/employee/hrms/payroll-payments` | [Payroll payments](http://localhost:3000/employee/hrms/payroll-payments) | Direct link from payroll or authorized Accounts navigation. |
 
-**Embedded actions, not separate routes:** onboarding activation, transfer, promotion, exit, clearance, settlement and archive are on employee detail. Face enrollment and attendance capture are in employee self-service. Attendance correction approval is on the Attendance page. Leave review is in Leave → Applications. Monthly attendance review and locking are on Attendance. Payroll adjustments, statutory review, finalisation and payslip generation are on Payroll. Do not invent a route for an ID-based action.
+**Embedded actions, not separate routes:** onboarding activation, transfer, promotion, exit, clearance, settlement and archive are on employee detail. Face enrollment and attendance capture are in employee self-service. Attendance correction approval is on the Attendance page. Leave review is in Leave → Applications. Monthly attendance review and locking are on Attendance. Payroll adjustments, finalisation and payslip generation are on Payroll. Do not invent a route for an ID-based action.
 
 ## 5. Reusable test data sheet
 
@@ -166,7 +166,7 @@ Run this sequence only after prerequisites are signed off and with test fixtures
 7. Submit an attendance correction from employee self-service and review it as Super Admin. Recalculate the monthly summary after any approved correction.
 8. Create/reuse a leave type and, if required, post a reasoned balance ledger entry. Submit and approve a leave application as a separate role. Verify leave-attendance conflicts and recalculate the monthly attendance summary.
 9. Review and approve the current monthly attendance summary, then lock it. Do not proceed if the source is stale or unresolved.
-10. On Payroll, choose the test month and select **Prepare month**. Calculate, review, approve, complete statutory review, then **Finalise and lock payroll** only after reconciling blockers and totals.
+10. On Payroll, choose the test month and select **Prepare month**. Calculate, review and approve eligible employees, then **Finalise approved employees** after reconciling blockers and totals.
 11. Record an already-completed test payment if the test environment has an approved payment procedure. Generate payslips, publish only intended documents, then view/download as Employee A.
 12. Review the HRMS dashboard/reports/audit and complete regression, security, and sign-off cases.
 
@@ -229,7 +229,7 @@ Every case below includes its ID, name, phase, module, priority, role, URL, navi
 - **Role / URL / navigation:** Super Admin; [settings](http://localhost:3000/admin/hrms/settings), [attendance](http://localhost:3000/admin/hrms/attendance), [payroll](http://localhost:3000/admin/payroll).
 - **Prerequisites / data:** Approved policy owner available. **Related:** SET-001, MON-001, PAY-002.
 - **What to test:** Missing policy does not silently produce a trusted payroll result.
-- **How to test:** 1. Record unresolved values shown by Settings. 2. Inspect attendance and payroll blockers without attempting to bypass them. 3. If fixed salary, a verified weekly-off assignment, payable-day rule, or statutory applicability is unknown, stop the dependent calculation/finalisation case. The working-day divisor is calculated from the selected month and effective schedule; it is not entered as an environment value.
+- **How to test:** 1. Record unresolved values shown by Settings. 2. Inspect attendance and payroll blockers without attempting to bypass them. 3. If fixed salary, a verified weekly-off assignment, payable-day rule, or attendance policy inputs are unknown, stop the dependent calculation/finalisation case. The working-day divisor is calculated from the selected month and effective schedule; it is not entered as an environment value.
 - **Expected results:** Unresolved policy is logged as Blocked; no arbitrary value is entered to force a pass.
 - **Verification:** Blocker text and owner decision reference in test notes.
 - **Execution:** [ ] Not started [ ] Passed [ ] Failed [ ] Blocked [ ] Retest required  
@@ -583,7 +583,7 @@ Every case below includes its ID, name, phase, module, priority, role, URL, navi
 - **Execution:** [ ] Not started [ ] Passed [ ] Failed [ ] Blocked [ ] Retest required  
   **Actual result:** ___ **Evidence:** ___ **Bug reference:** ___ **Tester remarks:** ___
 
-### Phase 11 — Payroll review, approval, statutory review, and finalisation
+### Phase 11 — Payroll review, approval, and finalisation
 
 #### PAY-005 — Review and approve payroll preparation
 - **Phase / module / priority:** 11 / Payroll control / Critical
@@ -596,14 +596,14 @@ Every case below includes its ID, name, phase, module, priority, role, URL, navi
 - **Execution:** [ ] Not started [ ] Passed [ ] Failed [ ] Blocked [ ] Retest required  
   **Actual result:** ___ **Evidence:** ___ **Bug reference:** ___ **Tester remarks:** ___
 
-#### PAY-006 — Statutory review and finalise/lock
+#### PAY-006 — Finalise approved employee payroll
 - **Phase / module / priority:** 11 / Payroll control / Critical
-- **Role / URL / navigation:** Super Admin; [Payroll](http://localhost:3000/admin/payroll) → statutory review section.
-- **Prerequisites / data:** Approved preparation and accountable statutory review; test data only. **Related:** PAY-005, PMT-001, PDF-001.
-- **What to test:** Required review record and irreversible/locked finalised snapshot.
-- **How to test:** 1. Verify statutory review was independently completed by the responsible owner. 2. Enter a meaningful resolution statement (minimum 20 characters) in **Record statutory review**. 3. Click **Finalise and lock payroll**. 4. Attempt only harmless UI recalculation/navigation afterward.
-- **Expected results:** Finalisation is unavailable before review; after finalise, payroll is `FINALISED` and snapshot cannot be recalculated. Statutory review is a recorded confirmation, not automatic statutory computation.
-- **Verification:** Locked payroll summary, calculation snapshot and audit; compare before/after totals.
+- **Role / URL / navigation:** Super Admin; [Payroll](http://localhost:3000/admin/payroll) → Payroll workflow → **Finalise approved**.
+- **Prerequisites / data:** Employee payroll is approved, current, calculation-complete and backed by approved, locked attendance. Blocked employees remain pending. **Related:** PAY-005, PMT-001, PDF-001.
+- **What to test:** Partial finalisation, zero-net settlement behavior and immutable finalised snapshots.
+- **How to test:** 1. Review and approve eligible employees. 2. Click **Finalise approved** and confirm. 3. Confirm eligible employee snapshots are finalised while blocked, stale or unapproved rows remain unchanged. 4. Attempt only harmless UI recalculation/navigation afterward.
+- **Expected results:** Eligible approved employees are finalised independently; zero-net items become `NOT_PAYABLE` without a payment transaction; finalised snapshots cannot be recalculated. Attendance-based salary calculation. Statutory deductions and compliance are managed outside this module.
+- **Verification:** Employee payroll states, locked snapshots and audit entries; compare before/after totals.
 - **Execution:** [ ] Not started [ ] Passed [ ] Failed [ ] Blocked [ ] Retest required  
   **Actual result:** ___ **Evidence:** ___ **Bug reference:** ___ **Tester remarks:** ___
 
@@ -943,7 +943,7 @@ Use the app’s displayed paise rounding and recorded calculation snapshot. If d
 | No face enrollment review action | Check actual pending status and manual-review configuration/provider readiness | Record current state; do not alter enrollment DB rows or bypass unavailable verification |
 | Attendance summary is stale/blocked | Corrections, leave decisions, source version, missing daily events and lock state | Resolve via UI; recalculate and repeat review/approval/lock sequence |
 | Payroll cannot prepare/approve | Current locked summary, policy values, employee blockers, duplicate month run | Reconcile source; do not create duplicate preparation or bypass blocker |
-| Finalisation unavailable | State must be approved and statutory review recorded; blockers must be cleared | Ask accountable statutory owner; app confirmation does not perform statutory calculation |
+| Finalisation unavailable | Employee must be approved with a current calculation and locked attendance; blockers must be cleared | Resolve that employee’s payroll or attendance blockers, then retry finalisation |
 | PDF fails | Finalised status, Puppeteer/Chromium config, private storage and server logs | Record redacted server error; do not repeatedly regenerate or expose private file URL |
 | Employee cannot see payslip | Published state, correct employee identity, document generation and route | Check admin register; do not make document public or change another employee’s link |
 | Audit has missing login attempts | Confirm whether login-attempt table migration was applied to test DB | Record subsection Blocked; do not apply migration as part of test run |
@@ -1012,7 +1012,7 @@ Update this table only after the case was executed. The authoritative case steps
 | PAY-003 | Reconcile payroll item | Not Started | | | |
 | PAY-004 | Authorized adjustment | Not Started | | | |
 | PAY-005 | Review/approve preparation | Not Started | | | |
-| PAY-006 | Statutory review/finalise | Not Started | | | |
+| PAY-006 | Finalise approved employees | Not Started | | | |
 | PMT-001 | Record completed payment | Not Started | | | |
 | PMT-002 | Partial/permission boundary | Not Started | | | |
 | PMT-003 | Reverse payment record | Not Started | | | |
@@ -1055,7 +1055,7 @@ Update this table only after the case was executed. The authoritative case steps
 | Attendance face verification | YuNet/SFace model files and valid server configuration are required; fail-closed behavior is expected | Attendance cases cannot pass until owner confirms configuration; do not invent threshold |
 | Geofence | No office geofence configuration/enforcement found in inspected HRMS flow | Location-based attendance enforcement is NOT IMPLEMENTED; do not test as available |
 | Reports/export | Reports route is a hub over existing registers; no dedicated export workflow was found | Test links/filters; report exports are NOT IMPLEMENTED in this hub |
-| Statutory payroll | App records a Super Admin review but does not calculate statutory obligations | External policy review is required before finalisation; record app limitation |
+| Statutory payroll | Statutory deductions and compliance are outside this module | Manage them outside the attendance-based salary workflow |
 | Employee salary structures | Current payroll uses server-configured fixed monthly salary/policy; no separate HRMS salary-structure page found | Confirm configuration externally; do not expect per-employee salary editor |
 | Audit completeness | Audit page aggregates available records; some business actions may not have a dedicated audit event; login attempts depend on migration state | Do not treat the page as a complete immutable event ledger |
 | Physical mobile camera | Camera requires real device and secure-context origin | Mark Blocked until tested on supported phone/browser over approved HTTPS |

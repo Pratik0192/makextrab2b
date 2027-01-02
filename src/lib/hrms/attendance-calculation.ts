@@ -9,7 +9,7 @@ export type SummaryAction = "review" | "approve" | "lock" | "reopen";
 export function summaryTransitionError(status: string, calculationStatus: string, action: SummaryAction): string | null {
   if (status === "LOCKED" && action !== "reopen") return "LOCKED";
   if (action === "review" && status !== "CALCULATED") return "INVALID_TRANSITION";
-  if (action === "approve" && status !== "REVIEWED") return "INVALID_TRANSITION";
+  if (action === "approve" && status !== "CALCULATED" && status !== "REVIEWED") return "INVALID_TRANSITION";
   if (action === "lock" && status !== "APPROVED") return "INVALID_TRANSITION";
   if (action === "reopen" && status !== "APPROVED" && status !== "LOCKED") return "INVALID_TRANSITION";
   if ((action === "review" || action === "approve") && calculationStatus !== "READY") return "BLOCKED";

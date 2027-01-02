@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getOwnActiveEmployee, isHrmsAuthFailure, requireHrmsSelfService } from "@/lib/hrms/permissions";
 import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
 import { ACTIVE_LEAVE_STATUSES, buildEmployeeContributions, checkLockedPeriods, getLeaveBalanceHundredths, allocationPeriodFor, pendingReservedHundredths, asDate, dateKey, validateProbationEligibility } from "@/lib/hrms/leave-service";
-import { canComplementHalfDayOverlap, leavePeriodStarts, leaveQuantityFromHundredths } from "@/lib/hrms/leave";
+import { canComplementHalfDayOverlap, leavePeriodStarts, leaveQuantityFromHundredths, usesContinuousLeaveBalance } from "@/lib/hrms/leave";
 import { validateApplicationDates } from "@/lib/hrms/leave-service";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   const employee = await getOwnActiveEmployee(auth);
   if (!employee) return NextResponse.json({ error: "An active employee profile linked to this account is required." }, { status: 404, headers });
   const [leaveTypes, applications, ledger, policy] = await Promise.all([
-    prisma.leaveType.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, code: true, description: true, isPaid: true, requiresBalance: true, allowsHalfDay: true, requiresDocument: true, minimumNoticeDays: true, maximumConsecutiveDays: true } }),
+    prisma.leaveType.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, code: true, description: true, isPaid: true, requiresBalance: true, allowsHalfDay: true, requiresDocument: true, minimumNoticeDays: true, maximumConsecutiveDays: true, expiryMonths: true } }),
     prisma.leaveApplication.findMany({ where: { employeeId: employee.id }, orderBy: [{ startDate: "desc" }, { createdAt: "desc" }], take: 100, include: { leaveType: { select: { name: true, code: true } }, supportingDocument: { select: { id: true, fileName: true } }, histories: { orderBy: { createdAt: "asc" }, select: { action: true, fromStatus: true, toStatus: true, reason: true, createdAt: true } } } }),
     prisma.leaveLedgerEntry.findMany({ where: { employeeId: employee.id }, orderBy: { createdAt: "desc" }, take: 100, include: { leaveType: { select: { name: true, code: true } } } }),
     prisma.leavePolicy.findUnique({ where: { id: "default" } }),
@@ -33,9 +33,10 @@ export async function GET(request: NextRequest) {
   const balances = await Promise.all(leaveTypes.filter((type) => type.isPaid && type.requiresBalance).map(async (type) => {
     if (!policy?.allocationPeriod) return { leaveTypeId: type.id, leaveType: type.name, allocationPeriod: null, available: null, pending: "0.00", policyRequired: true };
     const period = allocationPeriodFor(today, policy.allocationPeriod);
-    const current = await getLeaveBalanceHundredths(prisma, employee.id, type.id, period);
-    const pending = policy.pendingReservesBalance ? await pendingReservedHundredths(prisma, employee.id, type.id, period, policy.allocationPeriod) : 0;
-    return { leaveTypeId: type.id, leaveType: type.name, allocationPeriod: period, available: leaveQuantityFromHundredths(current - pending), pending: leaveQuantityFromHundredths(pending), policyRequired: false };
+    const continuous = usesContinuousLeaveBalance(policy.balanceBehavior, type.expiryMonths);
+    const current = await getLeaveBalanceHundredths(prisma, employee.id, type.id, continuous ? null : period);
+    const pending = policy.pendingReservesBalance ? await pendingReservedHundredths(prisma, employee.id, type.id, continuous ? null : period, continuous ? null : policy.allocationPeriod) : 0;
+    return { leaveTypeId: type.id, leaveType: type.name, allocationPeriod: continuous ? null : period, balanceBehavior: continuous ? "CONTINUOUS" : "PERIOD_BASED", available: leaveQuantityFromHundredths(current - pending), pending: leaveQuantityFromHundredths(pending), policyRequired: false };
   }));
   return NextResponse.json({ employeeId: employee.id, leaveTypes, balances, applications, ledger, policy, monthlySummary }, { headers });
 }
@@ -83,11 +84,19 @@ export async function POST(request: NextRequest) {
       if (leaveType.isPaid && leaveType.requiresBalance) {
         const period = policy?.allocationPeriod;
         if (!period) throw new Error("Configure the leave allocation period before applying for balance-based paid leave.");
-        const totals = leavePeriodStarts(contributions, period);
-        for (const [allocationPeriod, days] of totals) {
-          const balance = await getLeaveBalanceHundredths(tx, employee.id, leaveType.id, allocationPeriod);
-          const reserved = policy.pendingReservesBalance ? await pendingReservedHundredths(tx, employee.id, leaveType.id, allocationPeriod, period) : 0;
-          if (policy.allowNegativeBalance !== true && balance - reserved < Math.round(days * 100)) throw new Error(`Insufficient ${leaveType.name} balance for allocation period ${allocationPeriod}.`);
+        const continuous = usesContinuousLeaveBalance(policy.balanceBehavior, leaveType.expiryMonths);
+        if (continuous) {
+          const balance = await getLeaveBalanceHundredths(tx, employee.id, leaveType.id);
+          const reserved = policy.pendingReservesBalance ? await pendingReservedHundredths(tx, employee.id, leaveType.id, null, null) : 0;
+          const requested = Math.round(contributions.reduce((sum, row) => sum + row.days, 0) * 100);
+          if (policy.allowNegativeBalance !== true && balance - reserved < requested) throw new Error(`Insufficient ${leaveType.name} balance. Available balance includes all eligible allocation periods.`);
+        } else {
+          const totals = leavePeriodStarts(contributions, period);
+          for (const [allocationPeriod, days] of totals) {
+            const balance = await getLeaveBalanceHundredths(tx, employee.id, leaveType.id, allocationPeriod);
+            const reserved = policy.pendingReservesBalance ? await pendingReservedHundredths(tx, employee.id, leaveType.id, allocationPeriod, period) : 0;
+            if (policy.allowNegativeBalance !== true && balance - reserved < Math.round(days * 100)) throw new Error(`Insufficient ${leaveType.name} balance for allocation period ${allocationPeriod}.`);
+          }
         }
       }
       const application = await tx.leaveApplication.create({ data: { employeeId: employee.id, leaveTypeId: leaveType.id, status: LeaveApplicationStatus.PENDING, submissionKey: body.idempotencyKey as string, startDate: asDate(dates.startDate), endDate: asDate(dates.endDate), halfDayDate: dates.halfDayDate ? asDate(dates.halfDayDate) : null, halfDaySession: dates.halfDaySession, requestedDays: requestedDays.toFixed(2), requestedContributions: contributions as unknown as Prisma.InputJsonValue, reason: dates.reason, supportingDocumentId, submittedById: auth.id, policySnapshot: { allocationPeriod: policy?.allocationPeriod ?? null, allowBackdated: policy?.allowBackdated ?? null, allowAdvanceLeave: policy?.allowAdvanceLeave ?? null, includeWeeklyOffs: policy?.includeWeeklyOffs ?? false, includePublicHolidays: policy?.includePublicHolidays ?? false, pendingReservesBalance: policy?.pendingReservesBalance ?? false, leaveTypeIsPaidAtSubmission: leaveType.isPaid, requiresBalanceAtSubmission: leaveType.requiresBalance } as Prisma.InputJsonValue } });

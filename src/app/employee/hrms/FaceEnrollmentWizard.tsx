@@ -604,7 +604,7 @@ export default function FaceEnrollmentWizard({
           {canStart && !blockReason && (
             <button
               disabled={busy}
-              className="w-full rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50"
+              className="w-full rounded-lg bg-[#9D174D] px-5 py-3 font-semibold text-white disabled:opacity-50"
               onClick={() => void beginEnrollment()}
             >
               Start enrollment
@@ -644,7 +644,7 @@ export default function FaceEnrollmentWizard({
           </div>
           <button
             disabled={!captureReady}
-            className="w-full rounded-lg bg-[#572b30] px-4 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="w-full rounded-lg bg-[#9D174D] px-4 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
             onClick={() => void capturePhoto()}
           >
             Capture
@@ -676,7 +676,7 @@ export default function FaceEnrollmentWizard({
               Retake
             </button>
             <button
-              className="flex-1 rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white"
+              className="flex-1 rounded-lg bg-[#9D174D] px-5 py-3 font-semibold text-white"
               onClick={() => setPhase("consent")}
             >
               Continue
@@ -753,7 +753,7 @@ export default function FaceEnrollmentWizard({
           <div className="flex flex-col gap-2 sm:flex-row">
             <button
               disabled={busy}
-              className="flex-1 rounded-lg bg-[#572b30] px-5 py-3 font-semibold text-white disabled:opacity-50"
+              className="flex-1 rounded-lg bg-[#9D174D] px-5 py-3 font-semibold text-white disabled:opacity-50"
               onClick={() => void submit()}
             >
               {busy ? "Submitting…" : "Submit for review"}

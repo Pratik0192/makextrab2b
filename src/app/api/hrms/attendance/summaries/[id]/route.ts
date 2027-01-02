@@ -1,14 +1,15 @@
-import { AttendanceCalculationStatus, AttendanceSummaryStatus, Prisma } from "@/generated/prisma/client";
+import { AttendanceCalculationStatus, AttendanceSummaryStatus, PayrollPreparationStatus, Prisma } from "@/generated/prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
 import { attendanceConfigurationMatchesSnapshot, getAttendanceCalculationConfig, summaryTransitionError } from "@/lib/hrms/attendance-calculation";
 import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
+import { approveAndLockAttendanceSummary, completeLegacyApprovalProtection } from "@/lib/hrms/attendance-summary-workflow";
 import { blockingMonthlyReviewExceptions, weeklyOffOutcomeFromEvents } from "@/lib/hrms/weekly-off-attendance";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" };
-const actions = ["review", "approve", "lock", "reopen"] as const;
+const actions = ["review", "approve", "lock", "reopen", "protect"] as const;
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const auth = await requireHrmsAdmin(request); if (isHrmsAuthFailure(auth)) return auth;
@@ -31,6 +32,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       const current = await tx.monthlyAttendanceSummary.findUnique({ where: { id } });
       if (!current) throw new Error("NOT_FOUND");
       if (current.version !== body.version) throw new Error("STALE_VERSION");
+      if (action === "approve") return await approveAndLockAttendanceSummary(tx, id, current.version, auth.id);
+      if (action === "protect") return await completeLegacyApprovalProtection(tx, id, current.version, auth.id);
+      if (action === "reopen") {
+        const finalizedPayroll = await tx.payrollItem.findFirst({ where: { sourceAttendanceSummaryId: current.id, OR: [{ finalisedAt: { not: null } }, { preparation: { status: { in: [PayrollPreparationStatus.FINALISED, PayrollPreparationStatus.PAID] } } }] }, select: { id: true } });
+        if (finalizedPayroll) throw new Error("FINALIZED_PAYROLL");
+      }
       if (action !== "reopen") {
         let activeConfiguration;
         try { activeConfiguration = getAttendanceCalculationConfig(); } catch { throw new Error("CONFIG_INVALID"); }
@@ -38,7 +45,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       }
       const transitionError = summaryTransitionError(current.status, current.calculationStatus, action);
       if (transitionError) throw new Error(transitionError);
-      if (action === "review" || action === "approve" || action === "lock") {
+      if (action === "review" || action === "lock") {
         const monthEnd = new Date(Date.UTC(current.month.getUTCFullYear(), current.month.getUTCMonth() + 1, 1));
         const [pendingCorrections, unresolvedExceptions] = await Promise.all([
           tx.attendanceCorrectionRequest.count({ where: { employeeId: current.employeeId, status: "PENDING", attendanceDate: { gte: current.month, lt: monthEnd } } }),
@@ -57,10 +64,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
           throw new Error(`ATTENDANCE_BLOCKED:${reasons.join(" ")}`);
         }
       }
-      const nextStatus = action === "review" ? AttendanceSummaryStatus.REVIEWED : action === "approve" ? AttendanceSummaryStatus.APPROVED : action === "lock" ? AttendanceSummaryStatus.LOCKED : AttendanceSummaryStatus.DRAFT;
+      const nextStatus = action === "review" ? AttendanceSummaryStatus.REVIEWED : action === "lock" ? AttendanceSummaryStatus.LOCKED : AttendanceSummaryStatus.DRAFT;
       const nextVersion = action === "reopen" ? current.version + 1 : current.version;
       const previousIssues = Array.isArray(current.blockingIssues) ? current.blockingIssues : [];
-      const changed = await tx.monthlyAttendanceSummary.updateMany({ where: { id, version: current.version, status: current.status }, data: { status: nextStatus, version: nextVersion, ...(action === "review" ? { reviewedById: auth.id, reviewedAt: new Date() } : {}), ...(action === "approve" ? { approvedById: auth.id, approvedAt: new Date() } : {}), ...(action === "lock" ? { lockedById: auth.id, lockedAt: new Date() } : {}), ...(action === "reopen" ? { reviewedById: null, reviewedAt: null, approvedById: null, approvedAt: null, lockedById: null, lockedAt: null, calculationStatus: AttendanceCalculationStatus.BLOCKED, blockingIssues: [...previousIssues, "Summary was reopened and must be recalculated before review."] } : {}) } });
+      const changed = await tx.monthlyAttendanceSummary.updateMany({ where: { id, version: current.version, status: current.status }, data: { status: nextStatus, version: nextVersion, ...(action === "review" ? { reviewedById: auth.id, reviewedAt: new Date() } : {}), ...(action === "lock" ? { lockedById: auth.id, lockedAt: new Date() } : {}), ...(action === "reopen" ? { reviewedById: null, reviewedAt: null, approvedById: null, approvedAt: null, lockedById: null, lockedAt: null, calculationStatus: AttendanceCalculationStatus.BLOCKED, blockingIssues: [...previousIssues, "Summary was reopened and must be recalculated before review."] } : {}) } });
       if (changed.count !== 1) throw new Error("STALE_VERSION");
       await tx.monthlyAttendanceSummaryAudit.create({ data: { summaryId: current.id, actorId: auth.id, action: action.toUpperCase(), fromStatus: current.status, toStatus: nextStatus, version: nextVersion, reason: action === "reopen" ? reason : null, snapshot: { previousResult: current.result, previousConfiguration: current.configurationSnapshot, previousBlockingIssues: current.blockingIssues } as Prisma.InputJsonValue } });
       return tx.monthlyAttendanceSummary.findUniqueOrThrow({ where: { id } });
@@ -72,6 +79,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     if (message === "STALE_VERSION") return NextResponse.json({ error: "This summary changed. Refresh it before continuing." }, { status: 409, headers });
     if (message === "CONFIG_CHANGED") return NextResponse.json({ error: "Attendance policy configuration changed. Recalculate and review this summary again." }, { status: 409, headers });
     if (message === "CONFIG_INVALID") return NextResponse.json({ error: "Attendance calculation configuration is invalid. Contact a Super Admin." }, { status: 503, headers });
+    if (message === "FINALIZED_PAYROLL") return NextResponse.json({ error: "This attendance summary is used by finalized or paid payroll and cannot be reopened through this workflow." }, { status: 409, headers });
     if (message === "LOCKED") return NextResponse.json({ error: "Locked summaries cannot be changed. Reopen with a reason first." }, { status: 409, headers });
     if (message.startsWith("ATTENDANCE_BLOCKED:")) return NextResponse.json({ error: message.slice("ATTENDANCE_BLOCKED:".length) }, { status: 409, headers });
     if (message === "INVALID_TRANSITION") return NextResponse.json({ error: "This action is not available in the summary's current status." }, { status: 409, headers });

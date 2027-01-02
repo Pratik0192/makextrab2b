@@ -310,6 +310,11 @@ enum LeaveAllocationPeriod {
   CALENDAR_MONTH
 }
 
+enum LeaveBalanceBehavior {
+  PERIOD_BASED
+  CONTINUOUS
+}
+
 enum LeaveLedgerDirection {
   CREDIT
   DEBIT
@@ -1181,6 +1186,7 @@ model User {
   payrollAdjustmentsReviewed           PayrollAdjustment[]             @relation("PayrollAdjustmentReviewer")
   payrollAudits                        PayrollAudit[]
   payrollItemsReviewed                 PayrollItem[]                   @relation("PayrollItemReviewer")
+  payrollItemsApproved                 PayrollItem[]                   @relation("PayrollItemApprover")
   payrollPaymentsRecorded              PayrollPayment[]                @relation("PayrollPaymentRecorder")
   payrollPaymentReversals              PayrollPaymentReversal[]        @relation("PayrollPaymentReverser")
   payrollPaymentPermissionsGranted     PayrollPaymentPermission[]      @relation("PayrollPermissionGrantor")
@@ -1646,6 +1652,9 @@ model PayrollItem {
   reviewedById                String?                   @db.Uuid
   reviewedBy                  User?                     @relation("PayrollItemReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
   reviewedAt                  DateTime?
+  approvedById                String?                   @db.Uuid
+  approvedBy                  User?                     @relation("PayrollItemApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedAt                  DateTime?
   calculatedAt                DateTime?
   createdAt                   DateTime                  @default(now())
   updatedAt                   DateTime                  @updatedAt
@@ -1657,6 +1666,7 @@ model PayrollItem {
   @@index([employeeId, preparationId])
   @@index([sourceAttendanceSummaryId, sourceAttendanceVersion])
   @@index([preparationId, status])
+  @@index([approvedById])
 }
 
 model PayrollAdjustment {
@@ -2008,6 +2018,7 @@ model LeaveType {
 model LeavePolicy {
   id                        String                 @id @default("default")
   allocationPeriod          LeaveAllocationPeriod?
+  balanceBehavior           LeaveBalanceBehavior?
   allowBackdated            Boolean?
   allowAdvanceLeave         Boolean?
   allowNegativeBalance      Boolean?

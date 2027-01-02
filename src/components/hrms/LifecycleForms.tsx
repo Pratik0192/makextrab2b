@@ -6,7 +6,7 @@ import { toast } from "sonner";
 type Item = { id: string; name?: string; employeeCode?: string; firstName?: string; lastName?: string };
 type Props = { employeeId: string; detail: Record<string, unknown>; onSaved: () => void };
 const input = "mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm";
-const btn = "rounded bg-[#572b30] px-3 py-2 text-sm text-white";
+const btn = "rounded bg-[#9D174D] px-3 py-2 text-sm text-white";
 
 export default function LifecycleForms({ employeeId, detail, onSaved }: Props) {
   const [departments, setDepartments] = useState<Item[]>([]); const [designations, setDesignations] = useState<Item[]>([]); const [managers, setManagers] = useState<Item[]>([]); const [pending, setPending] = useState(false);

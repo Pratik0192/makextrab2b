@@ -122,7 +122,7 @@ export async function POST(request: NextRequest) {
     await prisma.$transaction(async (tx) => {
       for (const calculated of summaries) {
         const current = await tx.monthlyAttendanceSummary.findUnique({ where: { employeeId_month: { employeeId: calculated.employeeId, month: range.from } } });
-        if (current?.status === AttendanceSummaryStatus.LOCKED) throw new Error("LOCKED_SUMMARY");
+        if (current?.status === AttendanceSummaryStatus.LOCKED || current?.status === AttendanceSummaryStatus.APPROVED) throw new Error("APPROVED_SUMMARY");
         const nextVersion = current ? current.version + 1 : 1;
         const snapshot = calculated.configurationSnapshot as unknown as Prisma.InputJsonValue;
         const result = calculated.result as unknown as Prisma.InputJsonValue;
@@ -142,6 +142,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message === "LOCKED_SUMMARY") return NextResponse.json({ error: "A locked summary cannot be recalculated." }, { status: 409, headers });
+    if (message === "APPROVED_SUMMARY") return NextResponse.json({ error: "Approved attendance must be reopened with a reason before it can be recalculated." }, { status: 409, headers });
     if (message === "CONCURRENT_SUMMARY_UPDATE" || (typeof error === "object" && error !== null && "code" in error && (error.code === "P2002" || error.code === "P2034"))) return NextResponse.json({ error: "Another calculation changed this month. Refresh the summaries and retry." }, { status: 409, headers });
     throw error;
   }

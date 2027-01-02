@@ -362,10 +362,12 @@ test("month-specific divisor metadata matches the active policy while legacy sna
 test("summary lifecycle blocks invalid transitions and blocked calculations", () => {
   assert.equal(summaryTransitionError("CALCULATED", "BLOCKED", "review"), "BLOCKED");
   assert.equal(summaryTransitionError("CALCULATED", "READY", "review"), null);
-  assert.equal(summaryTransitionError("CALCULATED", "READY", "approve"), "INVALID_TRANSITION");
+  assert.equal(summaryTransitionError("CALCULATED", "READY", "approve"), null);
+  assert.equal(summaryTransitionError("CALCULATED", "BLOCKED", "approve"), "BLOCKED");
   assert.equal(summaryTransitionError("LOCKED", "READY", "approve"), "LOCKED");
   assert.equal(summaryTransitionError("LOCKED", "READY", "reopen"), null);
   assert.equal(summaryTransitionError("REVIEWED", "READY", "approve"), null);
+  assert.equal(summaryTransitionError("APPROVED", "READY", "approve"), "INVALID_TRANSITION");
   assert.equal(summaryTransitionError("APPROVED", "READY", "lock"), null);
   assert.equal(summaryTransitionError("LOCKED", "READY", "lock"), "LOCKED");
 });

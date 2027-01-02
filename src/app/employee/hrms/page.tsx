@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "Makextra", statusBarStyle: "default" },
 };
-export const viewport: Viewport = { themeColor: "#572b30" };
+export const viewport: Viewport = { themeColor: "#9D174D" };
 export default async function EmployeeHrmsPage() {
   const user = await getCurrentUser();
   if (!user || user.role === "CUSTOMER") redirect("/");

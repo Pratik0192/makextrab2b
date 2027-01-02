@@ -1,633 +1,139 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { CalendarCheck, CalendarDays, CalendarRange, Calculator, Check, ChevronLeft, ChevronRight, Clock3, FileClock, Fingerprint, RefreshCw, Search, ShieldAlert, Sun, Table2, TriangleAlert, Users, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import api from "@/lib/axios";
 import { toast } from "sonner";
-import { formatLateDuration } from "@/lib/hrms/schedule";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import AttendanceSummaryAdmin from "@/components/hrms/AttendanceSummaryAdmin";
+import { formatLateDuration } from "@/lib/hrms/schedule";
+import { dailyAttendancePresentation, formatAttendanceTimestamp as timeWithSeconds } from "@/lib/hrms/attendance-display";
 
-type Row = {
-  id: string;
-  employeeCode: string;
-  firstName: string;
-  lastName: string;
-  weeklyOffDay: string | null;
-  isWeeklyOff: boolean;
-  attendance: null | {
-    id: string;
-    checkInAt: string | null;
-    checkOutAt: string | null;
-    policyVersion: string | null;
-    checkoutSource: string | null;
-    lateMinutes: number;
-    status: string;
-    weeklyOffOutcome: "ACCIDENTAL_NO_WORK" | "ACTUAL_WORK" | null;
-    attempts: {
-      status: string;
-      score: number | null;
-      threshold: number | null;
-      reasonCode: string | null;
-      createdAt: string;
-    }[];
-    evidence: { id: string; type: string; createdAt: string }[];
-  };
-};
-type Correction = {
-  id: string;
-  attendanceDate: string;
-  requestedCheckInAt: string | null;
-  requestedCheckOutAt: string | null;
-  previousCheckInAt: string | null;
-  previousCheckOutAt: string | null;
-  reason: string;
-  createdAt: string;
-  employee: { employeeCode: string; firstName: string; lastName: string };
-};
-type Data = {
-  date: string;
-  counts: Record<string, number>;
-  employees: Row[];
-  events: {
-    id: string;
-    employee: { employeeCode: string; firstName: string; lastName: string };
-    eventType: string;
-    occurredAt: string;
-    details: unknown;
-    attempt: {
-      status: string;
-      score: number | null;
-      threshold: number | null;
-      reasonCode: string | null;
-      durationMs: number | null;
-    } | null;
-  }[];
-  exceptions: {
-    id: string;
-    employee: { employeeCode: string; firstName: string; lastName: string };
-    type: string;
-    message: string;
-    leaveApplicationId?: string | null;
-    createdAt: string;
-  }[];
-};
-type MonthData = {
-  month: string;
-  counts: Record<string, number>;
-  employees: {
-    id: string;
-    employeeCode: string;
-    firstName: string;
-    lastName: string;
-    attendance: {
-      attendanceDate: string;
-      checkInAt: string | null;
-      checkOutAt: string | null;
-      lateMinutes: number;
-      status: string;
-      policyVersion: string | null;
-      checkoutSource: string | null;
-    }[];
-  }[];
-};
-const day = () =>
-  new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+type Tab = "daily" | "monthly-register" | "summary" | "exceptions" | "corrections";
+type AttendanceRecord = { id: string; checkInAt: string | null; checkOutAt: string | null; automaticCheckoutProcessedAt: string | null; policyVersion: string | null; checkoutSource: string | null; lateMinutes: number; status: string; weeklyOffOutcome: "ACCIDENTAL_NO_WORK" | "ACTUAL_WORK" | null; checkInVerificationStatus: string; checkOutVerificationStatus: string; shiftCodeSnapshot: string | null; shiftNameSnapshot: string | null; shiftStartTimeSnapshot: string | null; shiftEndTimeSnapshot: string | null; shiftGracePeriodMinutesSnapshot: number | null; attempts: { status: string; score: number | null; threshold: number | null; reasonCode: string | null; createdAt: string }[]; evidence: { id: string; type: string; createdAt: string }[] };
+type EmployeeRow = { id: string; employeeCode: string; firstName: string; lastName: string; joiningDate: string; departmentId: string | null; designationId: string | null; department: { name: string } | null; designation: { name: string } | null; weeklyOffDay: string | null; isWeeklyOff: boolean; schedule: { id: string | null; name: string | null; startTime: string; endTime: string; gracePeriodMinutes: number } | null; attendance: AttendanceRecord | null };
+type AttendanceData = { date: string; counts: Record<string, number>; employees: EmployeeRow[]; events: { id: string; employeeId: string; employee: { employeeCode: string; firstName: string; lastName: string }; eventType: string; occurredAt: string; details: unknown; attempt: { status: string; score: number | null; threshold: number | null; reasonCode: string | null; durationMs: number | null } | null }[]; exceptions: { id: string; employeeId: string; employee: { employeeCode: string; firstName: string; lastName: string }; type: string; message: string; leaveApplicationId?: string | null; createdAt: string }[] };
+type Correction = { id: string; attendanceDate: string; requestedCheckInAt: string | null; requestedCheckOutAt: string | null; previousCheckInAt: string | null; previousCheckOutAt: string | null; reason: string; createdAt: string; employee: { employeeCode: string; firstName: string; lastName: string } };
+type MonthData = { month: string; counts: Record<string, number>; employees: { id: string; employeeCode: string; firstName: string; lastName: string; attendance: { attendanceDate: string; checkInAt: string | null; checkOutAt: string | null; lateMinutes: number; status: string; policyVersion: string | null; checkoutSource: string | null }[] }[] };
+type ActionDialog = { kind: "correction"; id: string; action: "approve" | "reject"; employee: string } | { kind: "exception"; id: string; leaveConflict: boolean; employee: string } | { kind: "weekly"; id: string; outcome: "ACCIDENTAL_NO_WORK" | "ACTUAL_WORK" | "REOPEN_REVIEW"; employee: string };
+
+const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
+  { id: "daily", label: "Daily attendance", icon: CalendarDays },
+  { id: "monthly-register", label: "Monthly register", icon: Table2 },
+  { id: "summary", label: "Monthly summary", icon: Calculator },
+  { id: "exceptions", label: "Exceptions", icon: TriangleAlert },
+  { id: "corrections", label: "Corrections", icon: FileClock },
+];
+const pageSize = 25;
+const button = "inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9D174D] disabled:cursor-not-allowed disabled:opacity-50";
+const primary = "inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#9D174D] px-4 text-sm font-semibold text-white transition hover:bg-[#831341] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9D174D] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
+const input = "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-[#9D174D] focus:ring-2 focus:ring-[#9D174D]/15";
+const day = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const monthNow = () => day().slice(0, 7);
-const displayTime = (value: string | null) =>
-  value
-    ? new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
-    : "—";
+const todayMinutes = () => { const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).split(":").map(Number); return parts[0] * 60 + parts[1]; };
+function dateLabel(value: string) { const date = new Date(`${value.slice(0, 10)}T00:00:00Z`); return Number.isNaN(date.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(date); }
+function timeLabel(value: string | null, withDate = false) { if (!value) return "—"; const date = new Date(value); if (Number.isNaN(date.getTime())) return "—"; return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", ...(withDate ? { day: "2-digit", month: "short" } : {}) }).format(date); }
+function human(value: string) { return value.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase()); }
+function employeeName(employee: { firstName: string; lastName: string; employeeCode: string }) { return `${employee.firstName} ${employee.lastName} · ${employee.employeeCode}`; }
+function attendanceTone(status: string) { if (status === "Present") return "bg-emerald-50 text-emerald-700 ring-emerald-600/15"; if (status === "Late") return "bg-amber-50 text-amber-800 ring-amber-600/15"; if (status === "Absent") return "bg-rose-50 text-rose-700 ring-rose-600/15"; if (["Weekly off", "Not employed"].includes(status)) return "bg-slate-100 text-slate-700 ring-slate-500/15"; return "bg-blue-50 text-blue-700 ring-blue-600/15"; }
+function errorMessage(error: unknown) { const response = (error as { response?: { status?: number; data?: { error?: string | { message?: string } } } } | null)?.response; const raw = response?.data?.error; if (typeof raw === "string") return raw; if (raw?.message) return raw.message; if (response?.status === 403) return "You do not have permission to manage attendance."; return response ? "The attendance request could not be completed. Try again." : "Unable to reach the server. Check your connection and try again."; }
+function changeMonth(value: string, amount: number) { const [year, month] = value.split("-").map(Number); return new Date(Date.UTC(year, month - 1 + amount, 1)).toISOString().slice(0, 7); }
 
-export default function AttendanceAdmin() {
-  const [data, setData] = useState<Data | null>(null),
-    [corrections, setCorrections] = useState<Correction[]>([]),
-    [date, setDate] = useState(day()),
-    [query, setQuery] = useState(""),
-    [loading, setLoading] = useState(false),
-    [month, setMonth] = useState(monthNow()),
-    [monthData, setMonthData] = useState<MonthData | null>(null),
-    [monthLoading, setMonthLoading] = useState(false),
-    [weeklyOffOutcomeBusyId, setWeeklyOffOutcomeBusyId] = useState<string | null>(null);
+export default function AttendanceAdmin({ initialTab = "daily", initialDate, initialMonth, initialQuery = "", initialDepartment = "", initialDesignation = "", initialShift = "", initialStatus = "" }: { initialTab?: Tab; initialDate?: string; initialMonth?: string; initialQuery?: string; initialDepartment?: string; initialDesignation?: string; initialShift?: string; initialStatus?: string }) {
+  const [tab, setTab] = useState<Tab>(initialTab), [visited, setVisited] = useState<Set<Tab>>(() => new Set([initialTab]));
+  const [date, setDate] = useState(initialDate || day()), [query, setQuery] = useState(initialQuery), [appliedQuery, setAppliedQuery] = useState(initialQuery), [department, setDepartment] = useState(initialDepartment), [designation, setDesignation] = useState(initialDesignation), [shift, setShift] = useState(initialShift), [dailyStatus, setDailyStatus] = useState(initialStatus);
+  const [data, setData] = useState<AttendanceData | null>(null), [loading, setLoading] = useState(false), [loadError, setLoadError] = useState("");
+  const [month, setMonth] = useState(initialMonth || monthNow()), [monthData, setMonthData] = useState<MonthData | null>(null), [monthLoading, setMonthLoading] = useState(false), [monthError, setMonthError] = useState(""), [monthQuery, setMonthQuery] = useState(""), [monthPage, setMonthPage] = useState(1);
+  const [corrections, setCorrections] = useState<Correction[]>([]), [correctionsLoading, setCorrectionsLoading] = useState(false), [correctionsError, setCorrectionsError] = useState("");
+  const [exceptionSubview, setExceptionSubview] = useState<"open" | "events">("open"), [selected, setSelected] = useState<EmployeeRow | null>(null), [evidenceVisible, setEvidenceVisible] = useState(false);
+  const [action, setAction] = useState<ActionDialog | null>(null), [reason, setReason] = useState(""), [leaveResolution, setLeaveResolution] = useState<"ATTENDANCE_PREVAILS" | "LEAVE_PREVAILS">("ATTENDANCE_PREVAILS"), [actionError, setActionError] = useState(""), [actionBusy, setActionBusy] = useState(false);
+  const [currentMinute, setCurrentMinute] = useState(todayMinutes);
+  const request = useRef(0), actionLock = useRef(false);
+
   const load = useCallback(async () => {
-    setLoading(true);
+    const id = ++request.current; setLoading(true); setLoadError("");
+    try { const response = await api.get("/api/hrms/attendance", { params: { date, q: appliedQuery }, headers: { "Cache-Control": "no-store" } }); if (id === request.current) setData(response.data); }
+    catch (error) { if (id === request.current) { const message = errorMessage(error); setLoadError(message); toast.error(message); } }
+    finally { if (id === request.current) setLoading(false); }
+  }, [appliedQuery, date]);
+  useEffect(() => { if (tab === "daily" || tab === "exceptions") void load(); }, [load, tab]);
+  useEffect(() => { const timer = window.setTimeout(() => setAppliedQuery(query.trim()), 350); return () => window.clearTimeout(timer); }, [query]);
+  useEffect(() => { const params = new URLSearchParams(window.location.search); const requested = (params.get("tab") || params.get("view")) as Tab | null; if (requested && tabs.some((item) => item.id === requested)) { setTab(requested); setVisited((current) => new Set(current).add(requested)); } const onPop = () => { const params = new URLSearchParams(window.location.search); const next = params.get("tab") as Tab | null; if (next && tabs.some((item) => item.id === next)) { setTab(next); setVisited((current) => new Set(current).add(next)); } if (params.get("date")) setDate(params.get("date")!); if (params.get("month")) setMonth(params.get("month")!); if (params.has("q")) setQuery(params.get("q") || ""); if (params.has("department")) setDepartment(params.get("department") || ""); if (params.has("designation")) setDesignation(params.get("designation") || ""); if (params.has("shift")) setShift(params.get("shift") || ""); if (params.has("status")) setDailyStatus(params.get("status") || ""); }; window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop); }, []);
+  useEffect(() => { const timer = window.setInterval(() => setCurrentMinute(todayMinutes()), 30_000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => { const url = new URL(window.location.href); url.searchParams.set("tab", tab); url.searchParams.set("date", date); url.searchParams.set("month", month); url.searchParams.set("q", query); url.searchParams.set("department", department); url.searchParams.set("designation", designation); url.searchParams.set("shift", shift); url.searchParams.set("status", dailyStatus); url.searchParams.delete("view"); window.history.replaceState({}, "", url); }, [tab, date, month, query, department, designation, shift, dailyStatus]);
+  function selectTab(next: Tab) { setTab(next); setVisited((current) => new Set(current).add(next)); const url = new URL(window.location.href); url.searchParams.set("tab", next); url.searchParams.set("date", date); url.searchParams.set("month", month); url.searchParams.set("q", query); url.searchParams.set("department", department); url.searchParams.set("designation", designation); url.searchParams.set("shift", shift); url.searchParams.set("status", dailyStatus); url.searchParams.delete("view"); window.history.pushState({}, "", url); }
+  const loadMonth = useCallback(async () => { setMonthLoading(true); setMonthError(""); try { const response = await api.get("/api/hrms/attendance/monthly", { params: { month }, headers: { "Cache-Control": "no-store" } }); setMonthData(response.data); } catch (error) { const message = errorMessage(error); setMonthError(message); toast.error(message); } finally { setMonthLoading(false); } }, [month]);
+  useEffect(() => { if (tab === "monthly-register" && (!monthData || monthData.month !== month)) void loadMonth(); }, [loadMonth, month, monthData, tab]);
+  const loadCorrections = useCallback(async () => { setCorrectionsLoading(true); setCorrectionsError(""); try { const response = await api.get("/api/hrms/attendance/corrections", { headers: { "Cache-Control": "no-store" } }); setCorrections(response.data.items || []); } catch (error) { const message = errorMessage(error); setCorrectionsError(message); toast.error(message); } finally { setCorrectionsLoading(false); } }, []);
+  useEffect(() => { if (tab === "corrections") void loadCorrections(); }, [loadCorrections, tab]);
+
+  const departments = useMemo(() => [...new Set(data?.employees.map((item) => item.department?.name).filter((value): value is string => Boolean(value)) || [])].sort(), [data]);
+  const designations = useMemo(() => [...new Set(data?.employees.map((item) => item.designation?.name).filter((value): value is string => Boolean(value)) || [])].sort(), [data]);
+  const shifts = useMemo(() => [...new Set(data?.employees.map((item) => item.schedule?.name).filter((value): value is string => Boolean(value)) || [])].sort(), [data]);
+  const dailyRows = useMemo(() => (data?.employees || []).filter((item) => (!department || item.department?.name === department) && (!designation || item.designation?.name === designation) && (!shift || item.schedule?.name === shift) && (!dailyStatus || dailyAttendancePresentation(item, date, day(), currentMinute).label.toUpperCase().replaceAll(" ", "_") === dailyStatus)), [data, date, department, designation, shift, dailyStatus, currentMinute]);
+  const provisionalCount = useMemo(() => (data?.employees || []).filter((item) => dailyAttendancePresentation(item, date, day(), currentMinute).provisional).length, [data, date, currentMinute]);
+  const unassignedCount = useMemo(() => (data?.employees || []).filter((item) => !item.attendance && !item.isWeeklyOff && (!item.schedule || item.joiningDate > date)).length, [data, date]);
+  const openAction = (next: ActionDialog) => { setAction(next); setReason(""); setActionError(""); setLeaveResolution("ATTENDANCE_PREVAILS"); };
+  function reviewCorrection(item: Correction, next: "approve" | "reject") { openAction({ kind: "correction", id: item.id, action: next, employee: employeeName(item.employee) }); }
+  function resolveException(item: AttendanceData["exceptions"][number]) { openAction({ kind: "exception", id: item.id, leaveConflict: item.type === "LEAVE_ATTENDANCE_CONFLICT", employee: employeeName(item.employee) }); }
+  function weeklyAction(row: EmployeeRow, outcome: "ACCIDENTAL_NO_WORK" | "ACTUAL_WORK" | "REOPEN_REVIEW") { if (!row.attendance) return; openAction({ kind: "weekly", id: row.attendance.id, outcome, employee: employeeName(row) }); }
+  async function submitAction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!action || actionLock.current) return;
+    if ((action.kind !== "correction" || action.action === "reject") && !reason.trim()) { setActionError("Enter a reason before submitting this action."); return; }
+    actionLock.current = true; setActionBusy(true); setActionError("");
     try {
-      const [result, pending] = await Promise.all([
-        api.get("/api/hrms/attendance", {
-          params: { date, q: query },
-          headers: { "Cache-Control": "no-store" },
-        }),
-        api.get("/api/hrms/attendance/corrections", {
-          headers: { "Cache-Control": "no-store" },
-        }),
-      ]);
-      setData(result.data);
-      setCorrections(pending.data.items);
-    } catch (error) {
-      const e = error as {
-        response?: { data?: { error?: string | { message?: string } } };
-      };
-      const value = e.response?.data?.error;
-      toast.error(
-        typeof value === "string"
-          ? value
-          : value?.message || "Could not load attendance administration.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [date, query]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  async function loadMonth() {
-    setMonthLoading(true);
-    try {
-      const response = await api.get("/api/hrms/attendance/monthly", {
-        params: { month },
-        headers: { "Cache-Control": "no-store" },
-      });
-      setMonthData(response.data);
-    } catch {
-      toast.error("Could not load the monthly attendance register.");
-    } finally {
-      setMonthLoading(false);
-    }
+      if (action.kind === "correction") { await api.post(`/api/hrms/attendance/corrections/${action.id}`, { action: action.action, remarks: reason.trim() }); toast.success(action.action === "approve" ? "Correction approved." : "Correction rejected."); await loadCorrections(); }
+      else if (action.kind === "exception") { await api.post(`/api/hrms/attendance/exceptions/${action.id}`, { action: "resolve", reason: reason.trim(), ...(action.leaveConflict ? { leaveResolution } : {}) }); toast.success("Attendance exception resolved. Recalculate the affected summary."); window.dispatchEvent(new Event("hrms-attendance-summary-refresh")); }
+      else { await api.post(`/api/hrms/attendance/${action.id}/weekly-off-outcome`, { outcome: action.outcome, reason: reason.trim() }); toast.success(action.outcome === "ACCIDENTAL_NO_WORK" ? "Accidental weekly-off attendance recorded. Recalculate the affected summary." : action.outcome === "ACTUAL_WORK" ? "Weekly-off work recorded. The summary remains blocked pending an approved policy." : "Weekly-off outcome reopened. Recalculate the affected summary."); window.dispatchEvent(new Event("hrms-attendance-summary-refresh")); }
+      setAction(null); setReason(""); await load();
+    } catch (error) { const message = errorMessage(error); setActionError(message); toast.error(message); }
+    finally { actionLock.current = false; setActionBusy(false); }
   }
-  async function review(id: string, action: "approve" | "reject") {
-    const remarks = window.prompt(
-      action === "approve"
-        ? "Review remarks (optional)"
-        : "Reason for rejection",
-    );
-    if (remarks === null) return;
-    try {
-      await api.post(`/api/hrms/attendance/corrections/${id}`, {
-        action,
-        remarks,
-      });
-      toast.success(
-        action === "approve" ? "Correction approved." : "Correction rejected.",
-      );
-      await load();
-    } catch (error) {
-      const e = error as {
-        response?: { data?: { error?: string | { message?: string } } };
-      };
-      const value = e.response?.data?.error;
-      toast.error(
-        typeof value === "string"
-          ? value
-          : value?.message || "Could not review correction.",
-      );
-    }
-  }
-  async function resolveException(id: string, leaveConflict = false) {
-    let leaveResolution: string | undefined;
-    if (leaveConflict) {
-      const selected = window.prompt(
-        "Which record prevails? Enter ATTENDANCE or LEAVE:",
-      );
-      if (selected === null) return;
-      if (
-        selected.toUpperCase() !== "ATTENDANCE" &&
-        selected.toUpperCase() !== "LEAVE"
-      ) {
-        toast.error("Enter ATTENDANCE or LEAVE.");
-        return;
-      }
-      leaveResolution =
-        selected.toUpperCase() === "ATTENDANCE"
-          ? "ATTENDANCE_PREVAILS"
-          : "LEAVE_PREVAILS";
-    }
-    const reason = window.prompt("Resolution reason:");
-    if (reason === null) return;
-    if (!reason.trim()) {
-      toast.error("A resolution reason is required.");
-      return;
-    }
-    if (
-      !window.confirm(
-        "Resolve this attendance exception and keep the decision in its audit record?",
-      )
-    )
-      return;
-    try {
-      await api.post(`/api/hrms/attendance/exceptions/${id}`, {
-        action: "resolve",
-        reason: reason.trim(),
-        leaveResolution,
-      });
-      toast.success(
-        "Attendance exception resolved. Recalculate the affected summary.",
-      );
-      await load();
-      window.dispatchEvent(new Event("hrms-attendance-summary-refresh"));
-    } catch (error) {
-      const e = error as {
-        response?: { data?: { error?: string | { message?: string } } };
-      };
-      const value = e.response?.data?.error;
-      toast.error(
-        typeof value === "string"
-          ? value
-          : value?.message || "Could not resolve attendance exception.",
-      );
-    }
-  }
-  async function recordWeeklyOffOutcome(id: string, outcome: "ACCIDENTAL_NO_WORK" | "ACTUAL_WORK" | "REOPEN_REVIEW") {
-    const reason = window.prompt("Required Super Admin reason for this weekly-off attendance outcome:");
-    if (reason === null) return;
-    if (!reason.trim()) { toast.error("A reason is required."); return; }
-    const confirmation = outcome === "ACCIDENTAL_NO_WORK"
-      ? "Confirm that no work occurred. The original attendance record and verification evidence will be preserved, and the day will be calculated as a weekly off. Continue?"
-      : outcome === "ACTUAL_WORK"
-        ? "Confirm that work occurred. The date will remain blocked until an approved weekly-off work and compensation policy exists. Continue?"
-        : "Reopen this weekly-off outcome for review? The day will be blocked again. Continue?";
-    if (!window.confirm(confirmation)) return;
-    setWeeklyOffOutcomeBusyId(id);
-    try {
-      await api.post(`/api/hrms/attendance/${id}/weekly-off-outcome`, { outcome, reason: reason.trim() });
-      toast.success(outcome === "ACCIDENTAL_NO_WORK" ? "Accidental weekly-off attendance recorded. Recalculate the affected summary." : outcome === "ACTUAL_WORK" ? "Weekly-off work recorded. The summary remains blocked pending an approved policy." : "Weekly-off outcome reopened. Recalculate the affected summary.");
-      await load();
-      window.dispatchEvent(new Event("hrms-attendance-summary-refresh"));
-    } catch (error) {
-      const e = error as { response?: { data?: { error?: string | { message?: string } } } };
-      const value = e.response?.data?.error;
-      toast.error(typeof value === "string" ? value : value?.message || "Could not record the weekly-off attendance outcome.");
-    } finally {
-      setWeeklyOffOutcomeBusyId(null);
-    }
-  }
-  const labels: Record<string, string> = {
-    active: "Active employees",
-    expectedWorkdays: "Expected workdays",
-    weeklyOff: "Weekly off",
-    present: "Present",
-    absent: "Absent",
-    late: "Late",
-    currentlyCheckedIn: "Currently checked in",
-    missingCheckOut: "Missing check-out",
-    failures: "Face failures",
-    cameraFailures: "Camera failures",
-    exceptions: "Open exceptions",
-    pendingCorrections: "Pending corrections",
-  };
-  return (
-    <main className="min-h-screen bg-[#f6f5f3] text-slate-900">
-      <div className="mx-auto max-w-7xl space-y-6">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-xs uppercase tracking-[.15em] text-[#9a7547]">
-              Makextra Wholesale · HRMS
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold">Attendance register</h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Private attendance review · Asia/Kolkata
-            </p>
-          </div>
-          <Link
-            href="/admin/hrms"
-            className="rounded border bg-white px-4 py-2 text-sm"
-          >
-            HRMS home
-          </Link>
-        </header>
-        <section className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
-          <label className="text-sm">
-            Date
-            <input
-              type="date"
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-              className="mt-1 block rounded border px-3 py-2"
-            />
-          </label>
-          <label className="min-w-52 flex-1 text-sm">
-            Search employee
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Name or employee ID"
-              className="mt-1 block w-full rounded border px-3 py-2"
-            />
-          </label>
-          <button
-            onClick={() => void load()}
-            className="rounded bg-[#572b30] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-            disabled={loading}
-          >
-            Refresh
-          </button>
-        </section>
-        {data && (
-          <>
-            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              {Object.entries(labels).map(([key, label]) => (
-                <div key={key} className="rounded-xl border bg-white p-4">
-                  <p className="text-sm text-slate-500">{label}</p>
-                  <p className="mt-1 text-2xl font-semibold">
-                    {data.counts[key] ?? 0}
-                  </p>
-                </div>
-              ))}
-            </section>
-            <section className="overflow-x-auto rounded-xl border bg-white">
-              <h2 className="p-4 font-semibold">
-                Daily register · {data.date}
-              </h2>
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50">
-                  <tr>
-                    {[
-                      "Employee",
-                      "Status",
-                      "Check-in",
-                      "Check-out",
-                      "Late",
-                      "Verification",
-                      "Private evidence",
-                      "Weekly-off outcome",
-                    ].map((x) => (
-                      <th key={x} className="px-3 py-2 font-medium">
-                        {x}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.employees.map((row) => (
-                    <tr key={row.id} className="border-t">
-                      <td className="px-3 py-3">
-                        {row.firstName} {row.lastName}
-                        <span className="block text-xs text-slate-500">
-                          {row.employeeCode} · Weekly off:{" "}
-                          {row.weeklyOffDay || "Unassigned"}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3">
-                        {row.isWeeklyOff && row.attendance?.weeklyOffOutcome === "ACCIDENTAL_NO_WORK" ? (
-                          <>
-                            <span className="font-medium">WEEKLY_OFF</span>
-                            <span className="block text-xs text-slate-500">Original record retained: {row.attendance.status}</span>
-                          </>
-                        ) : (
-                          <>
-                            {row.attendance ? row.attendance.status : row.isWeeklyOff ? "Weekly off" : "Absent"}
-                            {row.attendance?.checkInAt && !row.attendance.checkOutAt && row.attendance.policyVersion !== "CHECK_IN_LATE_DEDUCTION_V1" && date !== day() ? " · Missing check-out" : ""}
-                          </>
-                        )}
-                      </td>
-                      <td className="px-3 py-3">
-                        {displayTime(row.attendance?.checkInAt || null)}
-                      </td>
-                      <td className="px-3 py-3">
-                        {displayTime(row.attendance?.checkOutAt || null)}
-                        {row.attendance?.checkoutSource === "SYSTEM_AUTO_CHECKOUT" && <span className="block text-xs text-slate-500">System automatic checkout</span>}
-                        {row.attendance?.checkoutSource === "ADMIN_CORRECTION" && <span className="block text-xs text-slate-500">Administrator correction</span>}
-                        {row.attendance?.checkOutAt && !row.attendance.checkoutSource && <span className="block text-xs text-slate-500">Historical checkout · source not recorded</span>}
-                      </td>
-                      <td className="px-3 py-3">
-                        {formatLateDuration(row.attendance?.lateMinutes || 0)}
-                      </td>
-                      <td className="px-3 py-3">
-                        {row.attendance?.attempts[0]
-                          ? `${row.attendance.attempts[0].status}${row.attendance.attempts[0].reasonCode ? ` · ${row.attendance.attempts[0].reasonCode}` : ""}`
-                          : "—"}
-                      </td>
-                      <td className="px-3 py-3">
-                        {row.attendance?.evidence.map((item) => (
-                          <a
-                            key={item.id}
-                            className="mr-2 text-[#7f303a] underline"
-                            target="_blank"
-                            rel="noreferrer"
-                            href={`/api/hrms/attendance/evidence/${item.id}`}
-                          >
-                            {item.type.replaceAll("_", " ")}
-                          </a>
-                        ))}
-                      </td>
-                      <td className="px-3 py-3">
-                        {row.isWeeklyOff && row.attendance ? (
-                          <div className="space-y-1">
-                            {row.attendance.weeklyOffOutcome ? <p>{row.attendance.weeklyOffOutcome === "ACCIDENTAL_NO_WORK" ? "Confirmed accidental · no work" : "Confirmed actual work · policy review required"}</p> : <p className="text-amber-800">Outcome review required</p>}
-                            {row.attendance.weeklyOffOutcome ? (
-                              <button disabled={weeklyOffOutcomeBusyId === row.attendance.id} onClick={() => void recordWeeklyOffOutcome(row.attendance!.id, "REOPEN_REVIEW")} className="text-xs text-[#7f303a] underline disabled:opacity-50">{weeklyOffOutcomeBusyId === row.attendance.id ? "Saving…" : "Reopen outcome review"}</button>
-                            ) : (
-                              <div className="flex flex-wrap gap-2">
-                                <button disabled={weeklyOffOutcomeBusyId === row.attendance.id} onClick={() => void recordWeeklyOffOutcome(row.attendance!.id, "ACCIDENTAL_NO_WORK")} className="text-xs text-[#7f303a] underline disabled:opacity-50">{weeklyOffOutcomeBusyId === row.attendance.id ? "Saving…" : "Confirm accidental"}</button>
-                                <button disabled={weeklyOffOutcomeBusyId === row.attendance.id} onClick={() => void recordWeeklyOffOutcome(row.attendance!.id, "ACTUAL_WORK")} className="text-xs text-[#7f303a] underline disabled:opacity-50">Confirm actual work</button>
-                              </div>
-                            )}
-                          </div>
-                        ) : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!data.employees.length && (
-                <p className="p-4 text-sm text-slate-500">
-                  No employees match this search.
-                </p>
-              )}
-            </section>
-            <details
-              className="rounded-xl border bg-white p-4"
-              onToggle={(event) => {
-                if (event.currentTarget.open && !monthData) void loadMonth();
-              }}
-            >
-              <summary className="cursor-pointer font-semibold">
-                Monthly attendance register
-              </summary>
-              <div className="mt-3 flex flex-wrap items-end gap-3">
-                <label className="text-sm">
-                  Month
-                  <input
-                    type="month"
-                    value={month}
-                    onChange={(event) => {
-                      setMonth(event.target.value);
-                      setMonthData(null);
-                    }}
-                    className="mt-1 block rounded border px-3 py-2"
-                  />
-                </label>
-                <button
-                  onClick={() => void loadMonth()}
-                  disabled={monthLoading}
-                  className="rounded border px-4 py-2 text-sm disabled:opacity-50"
-                >
-                  {monthLoading ? "Loading…" : "Load month"}
-                </button>
-              </div>
-              {monthData && (
-                <>
-                  <div className="mt-3 flex flex-wrap gap-4 text-sm">
-                    {Object.entries(monthData.counts).map(([key, value]) => (
-                      <span key={key}>
-                        <strong>{value}</strong>{" "}
-                        {key.replaceAll(/([A-Z])/g, " $1").toLowerCase()}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="mt-3 overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-slate-50">
-                        <tr>
-                          {[
-                            "Date",
-                            "Employee",
-                            "Status",
-                            "Check-in",
-                            "Check-out",
-                            "Late by",
-                          ].map((x) => (
-                            <th key={x} className="px-3 py-2 font-medium">
-                              {x}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {monthData.employees.flatMap((employee) =>
-                          employee.attendance.map((record) => (
-                            <tr
-                              key={`${employee.id}-${record.attendanceDate}`}
-                              className="border-t"
-                            >
-                              <td className="px-3 py-2">
-                                {record.attendanceDate.slice(0, 10)}
-                              </td>
-                              <td className="px-3 py-2">
-                                {employee.firstName} {employee.lastName} ·{" "}
-                                {employee.employeeCode}
-                              </td>
-                              <td className="px-3 py-2">{record.status}</td>
-                              <td className="px-3 py-2">
-                                {displayTime(record.checkInAt)}
-                              </td>
-                              <td className="px-3 py-2">
-                                {displayTime(record.checkOutAt)}
-                                {record.checkoutSource === "SYSTEM_AUTO_CHECKOUT" && <span className="block text-xs text-slate-500">System automatic checkout</span>}
-                                {record.checkOutAt && !record.checkoutSource && <span className="block text-xs text-slate-500">Historical checkout · source not recorded</span>}
-                              </td>
-                              <td className="px-3 py-2">
-                                {formatLateDuration(record.lateMinutes)}
-                              </td>
-                            </tr>
-                          )),
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
-            </details>
-            <section className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-xl border bg-white p-4">
-                <h2 className="font-semibold">
-                  Exceptions and verification events
-                </h2>
-                <ul className="mt-3 divide-y">
-                  {[
-                    ...data.exceptions.map((item) => ({
-                      id: item.id,
-                      label: item.type,
-                      when: item.createdAt,
-                      who: `${item.employee.firstName} ${item.employee.lastName} (${item.employee.employeeCode})`,
-                      detail: item.message,
-                      canResolve: true,
-                      leaveConflict: item.type === "LEAVE_ATTENDANCE_CONFLICT",
-                    })),
-                    ...data.events.map((item) => ({
-                      id: item.id,
-                      label: item.eventType,
-                      when: item.occurredAt,
-                      who: `${item.employee.firstName} ${item.employee.lastName} (${item.employee.employeeCode})`,
-                      detail:
-                        [
-                          item.attempt?.reasonCode,
-                          item.attempt?.score !== null &&
-                          item.attempt?.score !== undefined
-                            ? `cosine ${item.attempt.score.toFixed(4)} (threshold ${item.attempt.threshold})`
-                            : null,
-                          item.attempt?.durationMs
-                            ? `${item.attempt.durationMs}ms`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Recorded server-side",
-                      canResolve: false,
-                      leaveConflict: false,
-                    })),
-                  ].map((item) => (
-                    <li key={item.id} className="py-2 text-sm">
-                      <strong>{item.label}</strong> · {item.who}
-                      <span className="block text-xs text-slate-500">
-                        {displayTime(item.when)} · {item.detail}
-                      </span>
-                      {item.canResolve && (
-                        <button
-                          onClick={() =>
-                            void resolveException(item.id, item.leaveConflict)
-                          }
-                          className="mt-1 text-xs text-[#7f303a] underline"
-                        >
-                          {item.leaveConflict
-                            ? "Resolve attendance vs leave"
-                            : "Resolve with reason"}
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="rounded-xl border bg-white p-4">
-                <h2 className="font-semibold">Pending correction requests</h2>
-                <ul className="mt-3 divide-y">
-                  {corrections.map((item) => (
-                    <li key={item.id} className="py-3 text-sm">
-                      <strong>
-                        {item.employee.firstName} {item.employee.lastName} ·{" "}
-                        {item.employee.employeeCode}
-                      </strong>
-                      <p>
-                        {item.attendanceDate.slice(0, 10)} · Requested check-in{" "}
-                        {displayTime(item.requestedCheckInAt)} · check-out{" "}
-                        {displayTime(item.requestedCheckOutAt)}
-                      </p>
-                      <p className="text-slate-600">{item.reason}</p>
-                      <div className="mt-2 flex gap-2">
-                        <button
-                          onClick={() => void review(item.id, "approve")}
-                          className="rounded bg-emerald-700 px-3 py-1.5 text-white"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          onClick={() => void review(item.id, "reject")}
-                          className="rounded border px-3 py-1.5"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                {!corrections.length && (
-                  <p className="mt-2 text-sm text-slate-500">
-                    No pending correction requests.
-                  </p>
-                )}
-              </div>
-            </section>
-          </>
-        )}
-        <AttendanceSummaryAdmin />
-      </div>
-    </main>
-  );
+
+  const monthRows = useMemo(() => (monthData?.employees || []).flatMap((employee) => employee.attendance.map((record) => ({ employee, record }))).filter(({ employee }) => !monthQuery || `${employee.firstName} ${employee.lastName} ${employee.employeeCode}`.toLowerCase().includes(monthQuery.toLowerCase())), [monthData, monthQuery]);
+  const monthPages = Math.max(1, Math.ceil(monthRows.length / pageSize));
+  const monthPageRows = monthRows.slice((monthPage - 1) * pageSize, monthPage * pageSize);
+
+  return <main className="min-w-0 space-y-5 text-slate-800">
+    <header className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-6"><div className="flex min-w-0 items-center gap-4"><span className="grid size-14 shrink-0 place-items-center rounded-2xl border border-pink-100 bg-pink-50 text-[#9D174D]"><CalendarCheck aria-hidden="true" className="size-7" /></span><div className="min-w-0"><p className="text-[11px] font-semibold uppercase tracking-[0.17em] text-[#9D174D]">Human Resources</p><h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-[28px]">Attendance Management</h1><p className="mt-1 text-sm text-slate-500">Monitor attendance, resolve exceptions and prepare monthly records for payroll.</p></div></div><div className="flex flex-wrap items-center gap-2 self-start sm:self-center"><Link href="/admin/hrms" className={button}>HRMS overview</Link><span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600"><Clock3 className="size-3.5" />Asia/Kolkata · IST</span></div></header>
+    <nav role="tablist" aria-label="Attendance workspaces" className="admin-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">{tabs.map(({ id, label, icon: Icon }) => { const count = id === "exceptions" ? data?.exceptions.length : id === "corrections" ? corrections.length : undefined; return <button key={id} role="tab" id={`attendance-tab-${id}`} aria-selected={tab === id} aria-controls={`attendance-panel-${id}`} type="button" onClick={() => selectTab(id)} className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-semibold transition sm:px-4 sm:text-sm ${tab === id ? "bg-rose-50 text-[#9D174D] shadow-sm" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}><Icon aria-hidden="true" className="size-4" />{label}{count !== undefined && <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${tab === id ? "bg-white text-[#9D174D]" : "bg-slate-100 text-slate-600"}`}>{count}</span>}</button>; })}</nav>
+
+    <section id="attendance-panel-daily" role="tabpanel" aria-labelledby="attendance-tab-daily" hidden={tab !== "daily"} className="space-y-4"><div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:flex-row xl:items-end xl:justify-between"><div className="flex flex-wrap items-end gap-2"><button type="button" className={button} aria-label="Previous day" onClick={() => setDate((current) => new Date(new Date(`${current}T00:00:00Z`).getTime() - 86_400_000).toISOString().slice(0, 10))}><ChevronLeft className="size-4" />Previous</button><label className="block text-xs font-semibold text-slate-600">Attendance date<input className={`${input} mt-1`} type="date" max={day()} value={date} onChange={(event) => event.target.value && setDate(event.target.value)} /></label><button type="button" disabled={date >= day()} className={button} aria-label="Next day" onClick={() => setDate((current) => new Date(new Date(`${current}T00:00:00Z`).getTime() + 86_400_000).toISOString().slice(0, 10))}>Next<ChevronRight className="size-4" /></button><button type="button" className={button} onClick={() => setDate(day())}>Today</button></div><div className="flex min-w-0 flex-1 flex-wrap items-end gap-2 xl:justify-end"><label className="min-w-56 flex-1 text-xs font-semibold text-slate-600 xl:max-w-sm">Search employee<input className={`${input} mt-1`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Employee name or ID" /></label><button type="button" disabled={loading} className={button} onClick={() => void load()}><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />Refresh</button></div></div>
+      {data && <><div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6"><Metric label="Active employees" value={data.counts.active} icon={Users} tone="blue" note="Selected-date scope" /><Metric label="Expected workdays" value={data.counts.expectedWorkdays} icon={CalendarDays} tone="violet" note="Excludes assigned weekly offs" /><Metric label="Present" value={data.counts.present} icon={Check} tone="green" note="Recorded attendance" /><Metric label="Absent" value={Math.max(0, (data.counts.absent || 0) - provisionalCount - unassignedCount)} icon={TriangleAlert} tone="red" note={provisionalCount ? `${provisionalCount} current shifts not yet due` : unassignedCount ? `${unassignedCount} schedule/employment records need review` : "Selected-date scope"} /><Metric label="Late arrivals" value={data.counts.late} icon={Clock3} tone="amber" note="May overlap with present" /><Metric label="Weekly off" value={data.counts.weeklyOff} icon={Sun} tone="slate" note="Effective-dated assignment" /></div><div className="flex flex-wrap gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">{[["Currently checked in", data.counts.currentlyCheckedIn], ["Missing checkout", data.counts.missingCheckOut], ["Face failures", data.counts.failures], ["Camera failures", data.counts.cameraFailures], ["Open exceptions", data.counts.exceptions], ["Pending corrections (all dates)", data.counts.pendingCorrections]].map(([label, value]) => <span key={String(label)}><strong className="tabular-nums text-slate-900">{String(value ?? 0)}</strong> {label}</span>)}</div></>}
+      <DirectoryCard title="Daily attendance register" subtitle={`${dateLabel(date)} · daily source records in Asia/Kolkata`} count={loading ? "Loading…" : `${dailyRows.length} employees`}><div className="grid gap-2 border-b border-slate-100 p-4 md:grid-cols-2 xl:grid-cols-4"><label className="text-xs font-semibold text-slate-600">Department<select className={`${input} mt-1`} value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">All departments</option>{departments.map((name) => <option key={name}>{name}</option>)}</select></label><label className="text-xs font-semibold text-slate-600">Designation<select className={`${input} mt-1`} value={designation} onChange={(event) => setDesignation(event.target.value)}><option value="">All designations</option>{designations.map((name) => <option key={name}>{name}</option>)}</select></label><label className="text-xs font-semibold text-slate-600">Shift<select className={`${input} mt-1`} value={shift} onChange={(event) => setShift(event.target.value)}><option value="">All shifts</option>{shifts.map((name) => <option key={name}>{name}</option>)}</select></label><label className="text-xs font-semibold text-slate-600">Attendance status<select className={`${input} mt-1`} value={dailyStatus} onChange={(event) => setDailyStatus(event.target.value)}><option value="">All statuses</option>{["PRESENT", "LATE", "ABSENT", "WEEKLY_OFF", "SHIFT_NOT_STARTED", "AWAITING_CHECK_IN", "SCHEDULE_UNASSIGNED", "NOT_EMPLOYED"].map((value) => <option key={value} value={value}>{human(value)}</option>)}</select></label></div>
+        {loadError ? <ErrorState message={loadError} retry={() => void load()} /> : loading && !data ? <LoadingState label="Loading attendance for the selected date…" /> : !dailyRows.length ? <EmptyState title="No matching employees" message="Adjust the search or filters to view the selected date." /> : <div className="admin-scrollbar overflow-x-auto"><table className="w-full min-w-[1080px] text-left text-sm"><thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500"><tr>{["Employee", "Shift", "Attendance", "Check-in", "Check-out", "Late arrival", "Verification", "Details"].map((label) => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{dailyRows.map((row) => { const state = dailyAttendancePresentation(row, date, day(), currentMinute); const status = state.label; const record = row.attendance; const verify = record?.attempts[0]?.status || record?.checkInVerificationStatus || "NOT_PERFORMED"; return <tr key={row.id} className="hover:bg-slate-50/70"><td className="px-4 py-3"><div className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-full bg-rose-50 text-xs font-bold text-[#9D174D]">{row.firstName[0]}{row.lastName[0]}</span><div><p className="font-semibold text-slate-900">{row.firstName} {row.lastName}</p><p className="text-xs text-slate-500">{row.employeeCode} · {row.department?.name || "No department"}</p></div></div></td><td className="px-4 py-3"><p className="font-medium text-slate-800">{record?.shiftNameSnapshot || row.schedule?.name || "Schedule unassigned"}</p><p className="text-xs text-slate-500">{record?.shiftStartTimeSnapshot && record.shiftEndTimeSnapshot ? `${record.shiftStartTimeSnapshot}–${record.shiftEndTimeSnapshot}` : row.schedule ? `${row.schedule.startTime}–${row.schedule.endTime}` : row.weeklyOffDay ? `Weekly off: ${human(row.weeklyOffDay)}` : "No saved schedule"}</p></td><td className="px-4 py-3"><StatusBadge status={status} provisional={state.provisional} />{record?.weeklyOffOutcome === "ACCIDENTAL_NO_WORK" && <p className="mt-1 text-[10px] text-slate-500">Original event retained: {human(record.status)}</p>}{record?.checkInAt && !record.checkOutAt && record.policyVersion !== "CHECK_IN_LATE_DEDUCTION_V1" && date !== day() && <p className="mt-1 text-[10px] text-amber-700">Missing checkout</p>}</td><td className="whitespace-nowrap px-4 py-3 text-slate-700">{timeLabel(record?.checkInAt || null)}</td><td className="whitespace-nowrap px-4 py-3 text-slate-700">{timeLabel(record?.checkOutAt || null)}{record?.checkoutSource === "SYSTEM_AUTO_CHECKOUT" && <small className="block text-[10px] text-slate-500">System automatic</small>}{record?.checkoutSource === "ADMIN_CORRECTION" && <small className="block text-[10px] text-slate-500">Admin correction</small>}{record?.checkOutAt && !record.checkoutSource && <small className="block text-[10px] text-slate-500">Historical · source not recorded</small>}{record?.checkInAt && !record.checkOutAt && record.policyVersion === "CHECK_IN_LATE_DEDUCTION_V1" && <small className="block text-[10px] text-blue-700">Scheduled checkout pending</small>}</td><td className="whitespace-nowrap px-4 py-3">{record ? formatLateDuration(record.lateMinutes) : "—"}</td><td className="px-4 py-3"><StatusBadge status={human(verify)} provisional={verify === "NOT_PERFORMED" || verify === "UNAVAILABLE"} /></td><td className="px-4 py-3"><button type="button" onClick={() => { setSelected(row); setEvidenceVisible(false); }} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-[#9D174D] hover:text-[#9D174D]"><Fingerprint className="size-4" />View details</button></td></tr>; })}</tbody></table></div>}
+      </DirectoryCard>
+      {provisionalCount > 0 && date === day() && <p className="px-1 text-xs text-slate-500">Current-day rows whose effective shift has not ended are shown as provisional. The underlying attendance and payroll calculation rules are unchanged.</p>}
+    </section>
+
+    <section id="attendance-panel-monthly-register" role="tabpanel" aria-labelledby="attendance-tab-monthly-register" hidden={tab !== "monthly-register"} className="space-y-4"><div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4"><div><p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Recorded source events</p><h2 className="mt-1 text-lg font-semibold text-slate-900">Monthly attendance register</h2><p className="mt-1 text-sm text-slate-500">Raw attendance records for the selected month; these are distinct from calculated payable-day outcomes.</p></div><div className="flex flex-wrap items-end gap-2"><button type="button" className={button} onClick={() => { const next = changeMonth(month, -1); setMonth(next); setMonthPage(1); }}><ChevronLeft className="size-4" />Previous month</button><label className="text-xs font-semibold text-slate-600">Month<input type="month" className={`${input} mt-1`} value={month} onChange={(event) => { setMonth(event.target.value); setMonthPage(1); }} /></label><button type="button" className={button} disabled={month >= monthNow()} onClick={() => { setMonth(changeMonth(month, 1)); setMonthPage(1); }}>Next month<ChevronRight className="size-4" /></button></div></div>
+      {monthData && <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">{Object.entries(monthData.counts).map(([key, value]) => <Metric key={key} label={human(key)} value={value} icon={CalendarRange} tone="slate" note="Selected month" />)}</div>}
+      <DirectoryCard title="Recorded attendance events" subtitle={`${dateLabel(`${month}-01`).split(" ").slice(1).join(" ")} · raw daily records`} count={monthData ? `${monthRows.length} records` : monthLoading ? "Loading…" : "—"}><div className="border-b border-slate-100 p-4"><label className="relative block max-w-md"><Search className="absolute left-3 top-3 size-4 text-slate-400" /><input className={`${input} pl-9`} value={monthQuery} onChange={(event) => { setMonthQuery(event.target.value); setMonthPage(1); }} placeholder="Search employee name or ID" /></label></div>{monthError ? <ErrorState message={monthError} retry={() => void loadMonth()} /> : monthLoading ? <LoadingState label="Loading monthly attendance records…" /> : !monthData ? <EmptyState title="Monthly register not loaded" message="Choose a month to load recorded attendance events." /> : !monthRows.length ? <EmptyState title="No attendance records" message="No recorded attendance events match this month and search." /> : <><div className="admin-scrollbar overflow-x-auto"><table className="w-full min-w-[960px] text-left text-sm"><thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500"><tr>{["Attendance date", "Employee", "Recorded status", "Check-in", "Check-out source", "Late arrival"].map((label) => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{monthPageRows.map(({ employee, record }) => <tr key={`${employee.id}-${record.attendanceDate}`}><td className="whitespace-nowrap px-4 py-3">{dateLabel(record.attendanceDate)}</td><td className="px-4 py-3"><p className="font-semibold">{employee.firstName} {employee.lastName}</p><p className="text-xs text-slate-500">{employee.employeeCode}</p></td><td className="px-4 py-3"><StatusBadge status={human(record.status)} /></td><td className="whitespace-nowrap px-4 py-3">{timeWithSeconds(record.checkInAt)}</td><td className="px-4 py-3">{record.checkOutAt ? <><span>{timeWithSeconds(record.checkOutAt)}</span><small className="block text-slate-500">{record.checkoutSource === "SYSTEM_AUTO_CHECKOUT" ? "System automatic checkout" : record.checkoutSource === "ADMIN_CORRECTION" ? "Administrator correction" : "Historical · source not recorded"}</small></> : "—"}</td><td className="px-4 py-3">{formatLateDuration(record.lateMinutes)}</td></tr>)}</tbody></table></div><Pager page={monthPage} pages={monthPages} setPage={setMonthPage} /></>}</DirectoryCard>
+      {monthData && <p className="px-1 text-xs text-slate-500">Recorded employee days and late days are event counts, not payroll payable days. Open exceptions are scoped to exceptions created during the selected month.</p>}
+    </section>
+
+    {visited.has("summary") && <section id="attendance-panel-summary" role="tabpanel" aria-labelledby="attendance-tab-summary" hidden={tab !== "summary"} className="min-w-0"><AttendanceSummaryAdmin initialMonth={initialMonth} initialQuery={initialQuery} /></section>}
+
+    <section id="attendance-panel-exceptions" role="tabpanel" aria-labelledby="attendance-tab-exceptions" hidden={tab !== "exceptions"} className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4"><div><h2 className="text-lg font-semibold text-slate-900">Exceptions and verification events</h2><p className="mt-1 text-sm text-slate-500">Exception counts and event rows are scoped to {dateLabel(date)}.</p></div><div className="flex rounded-lg border border-slate-200 bg-slate-50 p-1"><button type="button" onClick={() => setExceptionSubview("open")} className={`rounded-md px-3 py-2 text-xs font-semibold ${exceptionSubview === "open" ? "bg-white text-[#9D174D] shadow-sm" : "text-slate-600"}`}>Open exceptions</button><button type="button" onClick={() => setExceptionSubview("events")} className={`rounded-md px-3 py-2 text-xs font-semibold ${exceptionSubview === "events" ? "bg-white text-[#9D174D] shadow-sm" : "text-slate-600"}`}>Verification events</button></div></div>
+      {loadError ? <ErrorState message={loadError} retry={() => void load()} /> : !data ? <LoadingState label="Loading selected-date exceptions…" /> : exceptionSubview === "open" ? <DirectoryCard title="Open attendance exceptions" subtitle="Unresolved exception records for the selected date" count={`${data.exceptions.length} exceptions`}>{data.exceptions.length ? <div className="divide-y divide-slate-100">{data.exceptions.map((item) => <div key={item.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="font-semibold text-slate-900">{human(item.type)} · {item.employee.firstName} {item.employee.lastName}</p><p className="mt-0.5 text-xs text-slate-500">{item.employee.employeeCode} · {item.message}</p><p className="mt-1 text-[11px] text-slate-400">Created {timeWithSeconds(item.createdAt)}</p></div><button type="button" onClick={() => resolveException(item)} className={button}>Review and resolve</button></div>)}</div> : <EmptyState title="No open exceptions" message={`There are no unresolved attendance exceptions for ${dateLabel(date)}.`} />}</DirectoryCard> : <DirectoryCard title="Verification and operational events" subtitle="Server-recorded verification, camera and attendance events for the selected date" count={`${data.events.length} events`}>{data.events.length ? <div className="divide-y divide-slate-100">{data.events.map((item) => <div key={item.id} className="flex gap-3 p-4"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-700"><ShieldAlert className="size-4" /></span><div className="min-w-0"><p className="font-semibold text-slate-900">{human(item.eventType)} · {item.employee.firstName} {item.employee.lastName}</p><p className="text-xs text-slate-500">{item.employee.employeeCode} · {timeWithSeconds(item.occurredAt)}</p>{item.attempt && <p className="mt-1 text-xs text-slate-600">{human(item.attempt.status)}{item.attempt.reasonCode ? ` · ${human(item.attempt.reasonCode)}` : ""}{item.attempt.score !== null ? ` · score ${item.attempt.score} / ${item.attempt.threshold ?? "—"}` : ""}{item.attempt.durationMs !== null ? ` · ${item.attempt.durationMs} ms` : ""}</p>}</div></div>)}</div> : <EmptyState title="No verification events" message="No matching verification or camera events were recorded for this date." />}</DirectoryCard>}
+    </section>
+
+    <section id="attendance-panel-corrections" role="tabpanel" aria-labelledby="attendance-tab-corrections" hidden={tab !== "corrections"} className="space-y-4"><DirectoryCard title="Pending correction requests" subtitle="Review employee-requested changes before they affect attendance calculations" count={correctionsLoading ? "Loading…" : `${corrections.length} pending`} >{correctionsError ? <ErrorState message={correctionsError} retry={() => void loadCorrections()} /> : correctionsLoading ? <LoadingState label="Loading correction requests…" /> : corrections.length ? <div className="divide-y divide-slate-100">{corrections.map((item) => <article key={item.id} className="grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_auto]"><div><p className="font-semibold text-slate-900">{item.employee.firstName} {item.employee.lastName} · {item.employee.employeeCode}</p><p className="mt-1 text-sm text-slate-600">{dateLabel(item.attendanceDate)} · {item.reason}</p><div className="mt-3 grid gap-2 sm:grid-cols-2"><Value label="Current recorded check-in" value={timeWithSeconds(item.previousCheckInAt)} /><Value label="Requested check-in" value={timeWithSeconds(item.requestedCheckInAt)} /><Value label="Current recorded check-out" value={timeWithSeconds(item.previousCheckOutAt)} /><Value label="Requested check-out" value={timeWithSeconds(item.requestedCheckOutAt)} /></div></div><div className="flex items-start gap-2 lg:justify-end"><button type="button" onClick={() => reviewCorrection(item, "approve")} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800"><Check className="size-4" />Approve</button><button type="button" onClick={() => reviewCorrection(item, "reject")} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50"><X className="size-4" />Reject</button></div></article>)}</div> : <EmptyState title="No pending correction requests" message="New employee correction requests will appear here for review." />}</DirectoryCard></section>
+
+    <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open) { setSelected(null); setEvidenceVisible(false); } }}><DialogContent className="flex max-h-[94dvh] w-[calc(100vw-1rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl border-slate-200 bg-white p-0 text-slate-800 shadow-2xl sm:w-[calc(100vw-2rem)] [&>button:last-child]:hidden"><DialogHeader className="shrink-0 border-b border-slate-200 px-5 py-4 pr-14 text-left sm:px-6"><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[#9D174D]">Attendance record detail</p><DialogTitle className="mt-1 text-lg font-semibold text-slate-900">{selected ? employeeName(selected) : "Attendance detail"}</DialogTitle><DialogDescription>{dateLabel(date)} · Asia/Kolkata (IST)</DialogDescription></DialogHeader>{selected && <div className="admin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6"><section className="grid gap-3 sm:grid-cols-2"><Value label="Attendance status" value={dailyAttendancePresentation(selected, date, day(), currentMinute).label} /><Value label="Employee department / designation" value={`${selected.department?.name || "Unassigned"} · ${selected.designation?.name || "Unassigned"}`} /><Value label="Assigned schedule" value={selected.attendance?.shiftNameSnapshot || selected.schedule?.name || "Schedule unassigned"} /><Value label="Shift timing" value={selected.attendance?.shiftStartTimeSnapshot && selected.attendance.shiftEndTimeSnapshot ? `${selected.attendance.shiftStartTimeSnapshot}–${selected.attendance.shiftEndTimeSnapshot}` : selected.schedule ? `${selected.schedule.startTime}–${selected.schedule.endTime}` : "Not available"} /><Value label="Check-in" value={timeWithSeconds(selected.attendance?.checkInAt || null)} /><Value label="Effective check-out" value={timeWithSeconds(selected.attendance?.checkOutAt || null)} /><Value label="Checkout source" value={selected.attendance?.checkoutSource ? human(selected.attendance.checkoutSource) : selected.attendance?.checkOutAt ? "Historical · source not recorded" : selected.attendance?.policyVersion === "CHECK_IN_LATE_DEDUCTION_V1" ? "Scheduled automatic checkout pending" : "No checkout recorded"} /><Value label="Actual late minutes" value={selected.attendance ? formatLateDuration(selected.attendance.lateMinutes) : "—"} /><Value label="Verification" value={`${human(selected.attendance?.checkInVerificationStatus || "NOT_PERFORMED")} · checkout ${human(selected.attendance?.checkOutVerificationStatus || "NOT_PERFORMED")}`} /><Value label="Weekly-off outcome" value={selected.attendance?.weeklyOffOutcome ? human(selected.attendance.weeklyOffOutcome) : selected.isWeeklyOff && selected.attendance ? "Outcome review required" : selected.isWeeklyOff ? "Weekly off · no attendance event" : "Not applicable"} /></section>{selected.attendance?.checkoutSource === "SYSTEM_AUTO_CHECKOUT" && <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"><p><strong>Effective checkout:</strong> {timeWithSeconds(selected.attendance.checkOutAt)}</p><p className="mt-1"><strong>System processing time:</strong> {timeWithSeconds(selected.attendance.automaticCheckoutProcessedAt)}</p><p className="mt-1 text-xs">This is a system-recorded checkout, not evidence of continuous physical presence.</p></div>}{selected.attendance?.attempts.length ? <section className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold text-slate-900">Verification attempts</h3><div className="mt-2 space-y-2">{selected.attendance.attempts.map((attempt, index) => <p key={`${attempt.createdAt}-${index}`} className="text-xs text-slate-600">{timeWithSeconds(attempt.createdAt)} · {human(attempt.status)}{attempt.reasonCode ? ` · ${human(attempt.reasonCode)}` : ""}{attempt.score !== null ? ` · score ${attempt.score} / ${attempt.threshold ?? "—"}` : ""}</p>)}</div></section> : null}{selected.attendance?.evidence.length ? <section className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold text-slate-900">Private attendance evidence</h3><p className="text-xs text-slate-500">Evidence is loaded only after explicit review and uses the existing authorized endpoint.</p></div><button type="button" className={button} onClick={() => setEvidenceVisible((value) => !value)}>{evidenceVisible ? "Hide evidence" : "View evidence"}</button></div>{evidenceVisible && <div className="mt-3 grid gap-3 sm:grid-cols-2">{selected.attendance.evidence.map((item) => <figure key={item.id} className="rounded-lg border border-slate-200 p-2"><div className="relative aspect-video overflow-hidden rounded bg-slate-100"><Image unoptimized fill src={`/api/hrms/attendance/evidence/${item.id}`} alt={human(item.type)} referrerPolicy="no-referrer" className="object-contain" /></div><figcaption className="mt-2 text-xs font-medium text-slate-700">{human(item.type)} · {timeWithSeconds(item.createdAt)}</figcaption></figure>)}</div>}</section> : null}{selected.isWeeklyOff && selected.attendance && <section className="rounded-xl border border-amber-200 bg-amber-50 p-4"><h3 className="font-semibold text-slate-900">Weekly-off attendance outcome</h3><p className="mt-1 text-sm text-slate-700">{selected.attendance.weeklyOffOutcome ? human(selected.attendance.weeklyOffOutcome) : "Outcome review is required."} Original attendance and verification records remain preserved.</p><div className="mt-3 flex flex-wrap gap-2">{selected.attendance.weeklyOffOutcome ? <button type="button" className={button} onClick={() => weeklyAction(selected, "REOPEN_REVIEW")}>Reopen outcome review</button> : <><button type="button" className={button} onClick={() => weeklyAction(selected, "ACCIDENTAL_NO_WORK")}>Confirm accidental · no work</button><button type="button" className={button} onClick={() => weeklyAction(selected, "ACTUAL_WORK")}>Confirm actual work</button></>}</div></section>}</div>}<footer className="shrink-0 border-t border-slate-200 px-5 py-3 text-right"><button type="button" className={button} onClick={() => setSelected(null)}>Close</button></footer></DialogContent></Dialog>
+
+    <Dialog open={Boolean(action)} onOpenChange={(open) => { if (!open && !actionBusy) { setAction(null); setActionError(""); } }}><DialogContent className="w-[calc(100vw-1rem)] max-w-lg rounded-2xl border-slate-200 bg-white text-slate-800"><DialogHeader className="text-left"><DialogTitle className="text-lg font-semibold text-slate-900">{action?.kind === "correction" ? action.action === "approve" ? "Approve correction request?" : "Reject correction request?" : action?.kind === "exception" ? "Resolve attendance exception?" : action?.outcome === "ACCIDENTAL_NO_WORK" ? "Confirm accidental weekly-off attendance?" : action?.outcome === "ACTUAL_WORK" ? "Confirm weekly-off work?" : "Reopen weekly-off outcome?"}</DialogTitle><DialogDescription>{action?.employee}</DialogDescription></DialogHeader><form onSubmit={(event) => void submitAction(event)} className="mt-3 space-y-4"><div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">{action?.kind === "correction" ? action.action === "approve" ? "Approving applies the requested correction through the existing audited workflow and may invalidate an unlocked monthly summary." : "Rejection leaves the recorded attendance unchanged and stores the review remarks." : action?.kind === "exception" ? "The exception will be resolved with an audit reason. Affected monthly summaries must be recalculated." : action?.outcome === "ACCIDENTAL_NO_WORK" ? "Confirm only when no work occurred. Original attendance and verification records will remain intact." : action?.outcome === "ACTUAL_WORK" ? "Actual weekly-off work is recorded but remains subject to existing policy blockers. No overtime entitlement is created here." : "Reopening places the weekly-off outcome back into review and may block monthly calculation."}</div>{action?.kind === "exception" && action.leaveConflict && <label className="block text-xs font-semibold text-slate-700">Which record prevails?<select className={`${input} mt-1`} value={leaveResolution} onChange={(event) => setLeaveResolution(event.target.value as typeof leaveResolution)}><option value="ATTENDANCE_PREVAILS">Attendance prevails</option><option value="LEAVE_PREVAILS">Approved leave prevails</option></select></label>}<label className="block text-xs font-semibold text-slate-700">{action?.kind === "correction" && action.action === "approve" ? "Review remarks (optional)" : "Reason (required)"}<textarea required={action?.kind !== "correction" || action.action === "reject"} maxLength={1000} value={reason} onChange={(event) => { setReason(event.target.value); setActionError(""); }} className="mt-1 min-h-24 w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#9D174D] focus:ring-2 focus:ring-[#9D174D]/15" /></label>{actionError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{actionError}</p>}<footer className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" disabled={actionBusy} className={button} onClick={() => setAction(null)}>Cancel</button><button type="submit" disabled={actionBusy} className={action?.kind === "correction" && action.action === "reject" ? "inline-flex h-10 items-center rounded-lg bg-rose-700 px-4 text-sm font-semibold text-white disabled:opacity-50" : primary}>{actionBusy ? "Submitting…" : action?.kind === "correction" ? action.action === "approve" ? "Approve correction" : "Reject correction" : action?.kind === "exception" ? "Resolve exception" : action?.outcome === "REOPEN_REVIEW" ? "Reopen review" : "Confirm outcome"}</button></footer></form></DialogContent></Dialog>
+  </main>;
 }
+
+function DirectoryCard({ title, subtitle, count, children }: { title: string; subtitle: string; count: string; children: ReactNode }) { return <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 sm:p-5"><div><h2 className="font-semibold text-slate-900">{title}</h2><p className="mt-1 text-xs text-slate-500">{subtitle}</p></div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">{count}</span></header>{children}</section>; }
+function Metric({ label, value, icon: Icon, tone, note }: { label: string; value: number; icon: LucideIcon; tone: string; note: string }) { const styles: Record<string, string> = { blue: "bg-blue-50 text-blue-700", violet: "bg-violet-50 text-violet-700", green: "bg-emerald-50 text-emerald-700", red: "bg-rose-50 text-rose-700", amber: "bg-amber-50 text-amber-800", slate: "bg-slate-100 text-slate-600" }; return <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"><div className="flex items-center justify-between gap-2"><p className="text-xs font-medium text-slate-500">{label}</p><span className={`grid size-8 shrink-0 place-items-center rounded-lg ${styles[tone]}`}><Icon aria-hidden="true" className="size-4" /></span></div><p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">{value.toLocaleString("en-IN")}</p><p className="mt-1 truncate text-[10px] text-slate-400">{note}</p></article>; }
+function StatusBadge({ status, provisional = false }: { status: string; provisional?: boolean }) { return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${provisional ? "bg-blue-50 text-blue-700 ring-blue-600/15" : attendanceTone(status)}`}>{status}{provisional && <span className="ml-1 font-normal">· provisional</span>}</span>; }
+function Value({ label, value }: { label: string; value: string }) { return <div className="min-w-0 rounded-lg bg-slate-50 px-3 py-2"><p className="text-[10px] font-medium text-slate-500">{label}</p><p className="mt-0.5 break-words text-xs font-semibold text-slate-800">{value}</p></div>; }
+function ErrorState({ message, retry }: { message: string; retry: () => void }) { return <div role="alert" className="m-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><p>{message}</p><button type="button" onClick={retry} className="mt-3 rounded-lg border border-rose-300 bg-white px-3 py-2 text-xs font-semibold">Retry</button></div>; }
+function EmptyState({ title, message }: { title: string; message: string }) { return <div className="px-5 py-12 text-center"><span className="mx-auto grid size-11 place-items-center rounded-full bg-slate-100 text-slate-500"><CalendarDays className="size-5" /></span><h3 className="mt-3 font-semibold text-slate-900">{title}</h3><p className="mt-1 text-sm text-slate-500">{message}</p></div>; }
+function LoadingState({ label }: { label: string }) { return <div role="status" className="space-y-3 p-5">{[0, 1, 2, 3].map((row) => <div key={row} className="grid grid-cols-3 gap-3 sm:grid-cols-6">{Array.from({ length: 6 }, (_, cell) => <span key={cell} className={`h-8 animate-pulse rounded-lg bg-slate-100 ${cell > 2 ? "hidden sm:block" : ""}`} />)}</div>)}<span className="text-xs text-slate-500">{label}</span></div>; }
+function Pager({ page, pages, setPage }: { page: number; pages: number; setPage: (page: number) => void }) { return <footer className="flex items-center justify-between border-t border-slate-100 px-4 py-3"><span className="text-xs text-slate-500">Page {page} of {pages}</span><div className="flex gap-2"><button type="button" disabled={page <= 1} className={button} onClick={() => setPage(page - 1)}>Previous</button><button type="button" disabled={page >= pages} className={button} onClick={() => setPage(page + 1)}>Next</button></div></footer>; }

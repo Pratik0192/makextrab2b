@@ -39,6 +39,6 @@ export default function EmployeeAccountForm({ employeeId, employeeEmail, users, 
       <p className="text-xs text-slate-500 sm:col-span-2">Use 12–128 characters with uppercase, lowercase, a number, and a symbol.</p>
       <button type="button" className="justify-self-start text-sm text-[#7f303a] underline" disabled={busy} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? "Hide passwords" : "Show passwords"}</button>
     </div>}
-    <button type="submit" disabled={busy} className="rounded-md bg-[#572b30] px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{busy ? "Saving…" : mode === "create" ? "Create and link login" : "Link existing user"}</button>
+    <button type="submit" disabled={busy} className="rounded-md bg-[#9D174D] px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{busy ? "Saving…" : mode === "create" ? "Create and link login" : "Link existing user"}</button>
   </form>;
 }

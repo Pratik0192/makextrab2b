@@ -1,6 +1,6 @@
 import { AttendanceSummaryStatus, LeaveAllocationPeriod, LeaveApplicationStatus, LeaveLedgerDirection, LeaveLedgerType, Prisma } from "@/generated/prisma/client";
 import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
-import { calculateLeaveContributions, leaveAllocationPeriodStart, leaveBalanceHundredths, leaveDateRange, leavePeriodStarts, leaveQuantityFromHundredths, parseLeaveDate, type LeaveAllocationPeriodValue, type LeaveContribution } from "@/lib/hrms/leave";
+import { calculateLeaveContributions, leaveAggregateHundredths, leaveAllocationPeriodStart, leaveBalanceHundredths, leaveDateRange, leavePeriodStarts, leaveQuantityFromHundredths, parseLeaveDate, type LeaveAllocationPeriodValue, type LeaveContribution } from "@/lib/hrms/leave";
 
 export type LeaveDb = Pick<Prisma.TransactionClient, "employee" | "leaveLedgerEntry" | "monthlyAttendanceSummary" | "monthlyAttendanceSummaryAudit" | "leaveApplication" | "leaveType" | "leavePolicy" | "dailyAttendance" | "attendanceCorrectionRequest" | "leaveApplicationHistory" | "employeeDocument">;
 export const ACTIVE_LEAVE_STATUSES = [LeaveApplicationStatus.PENDING, LeaveApplicationStatus.APPROVED, LeaveApplicationStatus.CANCELLATION_REQUESTED] as const;
@@ -51,9 +51,22 @@ export async function validateProbationEligibility(db: LeaveDb, employeeId: stri
   if (requestedStart < dateKey(minimumDate)) throw new Error(`Leave eligibility begins after ${policy.minimumServiceDays} completed service days.`);
 }
 
-export async function getLeaveBalanceHundredths(db: LeaveDb, employeeId: string, leaveTypeId: string, allocationPeriod: string) {
-  const entries = await db.leaveLedgerEntry.findMany({ where: { employeeId, leaveTypeId, allocationPeriod: asDate(allocationPeriod) }, select: { amount: true, direction: true } });
+export async function getLeaveBalanceHundredths(db: LeaveDb, employeeId: string, leaveTypeId: string, allocationPeriod?: string | null) {
+  const entries = await db.leaveLedgerEntry.findMany({ where: { employeeId, leaveTypeId, ...(allocationPeriod ? { allocationPeriod: asDate(allocationPeriod) } : {}) }, select: { amount: true, direction: true } });
   return leaveBalanceHundredths(entries.map((entry) => ({ amount: entry.amount.toFixed(2), direction: entry.direction })));
+}
+
+export async function getLeaveBalanceBuckets(db: LeaveDb, employeeId: string, leaveTypeId: string) {
+  const rows = await db.leaveLedgerEntry.groupBy({ by: ["allocationPeriod", "direction"], where: { employeeId, leaveTypeId }, _sum: { amount: true } });
+  const buckets = new Map<string, { allocationPeriod: string; availableHundredths: number }>();
+  for (const row of rows) {
+    const allocationPeriod = dateKey(row.allocationPeriod);
+    const bucket = buckets.get(allocationPeriod) ?? { allocationPeriod, availableHundredths: 0 };
+    const amount = leaveAggregateHundredths(row._sum.amount?.toFixed(2) ?? "0.00");
+    bucket.availableHundredths += row.direction === LeaveLedgerDirection.CREDIT ? amount : -amount;
+    buckets.set(allocationPeriod, bucket);
+  }
+  return [...buckets.values()].filter((bucket) => bucket.availableHundredths > 0).sort((a, b) => a.allocationPeriod.localeCompare(b.allocationPeriod));
 }
 
 export async function checkLockedPeriods(db: LeaveDb, employeeId: string, contributions: LeaveContribution[]) {
@@ -83,15 +96,16 @@ export function allocationPeriodFor(date: string, policyPeriod: LeaveAllocationP
   return leaveAllocationPeriodStart(date, policyPeriod as LeaveAllocationPeriodValue);
 }
 
-export async function pendingReservedHundredths(db: LeaveDb, employeeId: string, leaveTypeId: string, periodStart: string, period: LeaveAllocationPeriodValue, excludingApplicationId?: string) {
+export async function pendingReservedHundredths(db: LeaveDb, employeeId: string, leaveTypeId: string, periodStart: string | null, period: LeaveAllocationPeriodValue | null, excludingApplicationId?: string) {
   const pending = await db.leaveApplication.findMany({ where: { employeeId, leaveTypeId, status: LeaveApplicationStatus.PENDING, ...(excludingApplicationId ? { id: { not: excludingApplicationId } } : {}) }, select: { requestedContributions: true } });
   let total = 0;
   for (const item of pending) {
     const contributions = Array.isArray(item.requestedContributions) ? item.requestedContributions as unknown as LeaveContribution[] : [];
-    if (contributions.length) {
+    if (contributions.length && periodStart && period) {
       total += Math.round((leavePeriodStarts(contributions, period).get(periodStart) ?? 0) * 100);
       continue;
     }
+    if (contributions.length) total += Math.round(contributions.reduce((sum, contribution) => sum + contribution.days, 0) * 100);
   }
   return total;
 }

@@ -10,7 +10,7 @@
     "test:hrms": "node --experimental-strip-types --test src/lib/hrms/policy.test.mjs src/lib/hrms/leave.test.mjs",
     "test:hrms-face": "node --experimental-strip-types --test src/lib/hrms/face-enrollment.test.mjs",
     "test:hrms-attendance": "node --experimental-strip-types --test src/lib/hrms/attendance-policy.test.mjs src/lib/hrms/attendance-calculation.test.mjs src/lib/hrms/monthly-working-days.test.mjs",
-    "test:hrms-payroll": "node --experimental-strip-types --test src/lib/hrms/payroll-calculation.test.mjs",
+    "test:hrms-payroll": "node --experimental-strip-types --test src/lib/hrms/payroll-calculation.test.mjs src/lib/hrms/payroll-workflow.test.mjs",
     "test:hrms-scheduler": "node --test scripts/hrms-scheduler.test.mjs",
     "hrms:scheduler": "node --env-file-if-exists=.env scripts/hrms-scheduler.mjs",
     "hrms:scheduler:once": "node --env-file-if-exists=.env scripts/hrms-scheduler.mjs --once",

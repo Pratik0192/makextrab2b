@@ -1,8 +1,8 @@
-import { AttendanceSummaryStatus, PayrollPreparationStatus } from "@/generated/prisma/client";
+import { AttendanceSummaryStatus } from "@/generated/prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
-import { calculatePayrollPreparation, invalidateUnapprovedPayroll, reviewOrApprovePayroll } from "@/lib/hrms/payroll-service";
+import { calculatePayrollPreparation, invalidateUnapprovedPayroll, payrollProgress, previewPayrollAction, reviewOrApprovePayroll } from "@/lib/hrms/payroll-service";
 import { finalisePayroll } from "@/lib/hrms/payroll-settlement";
 import { currentPayrollConfiguration, stablePayrollJson } from "@/lib/hrms/payroll";
 import { attendanceDateValue } from "@/lib/hrms/attendance-policy";
@@ -18,7 +18,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const pageSize = Math.min(100, Math.max(10, Number(request.nextUrl.searchParams.get("pageSize")) || 50));
   const preparation = await prisma.payrollPreparation.findUnique({ where: { id }, include: { _count: { select: { items: true } }, audits: { orderBy: { createdAt: "desc" }, take: 50, select: { id: true, action: true, reason: true, previous: true, next: true, createdAt: true, actor: { select: { firstName: true, lastName: true } } } } } });
   if (!preparation) return NextResponse.json({ error: "Payroll preparation not found." }, { status: 404, headers });
-  const [items, config] = await Promise.all([prisma.payrollItem.findMany({ where: { preparationId: id }, orderBy: { employeeId: "asc" }, skip: (page - 1) * pageSize, take: pageSize }), Promise.resolve(currentPayrollConfiguration())]);
+  const [items, config, progressItems] = await Promise.all([prisma.payrollItem.findMany({ where: { preparationId: id }, orderBy: { employeeId: "asc" }, skip: (page - 1) * pageSize, take: pageSize }), Promise.resolve(currentPayrollConfiguration()), prisma.payrollItem.findMany({ where: { preparationId: id }, select: { status: true, calculatedNetSalary: true, finalisedAt: true, paymentStatus: true } })]);
   const currentByEmployee = new Map<string, { id: string; status: string; calculationStatus: string; version: number; approvedAt: Date | null }>();
   const sourceIds = items.map((item) => item.sourceAttendanceSummaryId).filter((value): value is string => Boolean(value));
   const currentSummaries = sourceIds.length ? await prisma.monthlyAttendanceSummary.findMany({ where: { id: { in: sourceIds } }, select: { id: true, status: true, calculationStatus: true, version: true, approvedAt: true, employeeId: true } }) : [];
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     const monthlyPolicy = attendanceSnapshot.monthlyPolicy && typeof attendanceSnapshot.monthlyPolicy === "object" && !Array.isArray(attendanceSnapshot.monthlyPolicy) ? attendanceSnapshot.monthlyPolicy as Record<string, unknown> : {};
     const weeklyOffDates = new Set(Array.isArray(monthlyPolicy.weeklyOffDates) ? monthlyPolicy.weeklyOffDates.filter((date): date is string => typeof date === "string") : []);
     const effectiveIssues = Array.isArray(item.blockingIssues) ? [...item.blockingIssues] : [];
-    if (preparation.finalisedAt) {
+    if (item.finalisedAt) {
       const sourceDiscrepancy = Boolean(item.sourceAttendanceSummaryId && (!latest || latest.version !== item.sourceAttendanceVersion));
       return { ...item, stale: false, sourceDiscrepancy, sourceDiscrepancyReason: sourceDiscrepancy ? "Source attendance summary changed after payroll finalisation. Original finalised snapshot is preserved; review an authorized adjustment if needed." : null, currentAttendanceStatus: latest?.status ?? "MISSING", effectiveBlockingIssues: effectiveIssues };
     }
@@ -54,7 +54,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     if (openException) { stale = true; effectiveIssues.push("Unresolved attendance exception affects this payroll period."); }
     return { ...item, stale, currentAttendanceStatus: latest?.status ?? "MISSING", effectiveBlockingIssues: [...new Set(effectiveIssues)] };
   }));
-  return NextResponse.json({ item: { ...preparation, items: registerItems, pagination: { page, pageSize, total: preparation._count.items, pages: Math.max(1, Math.ceil(preparation._count.items / pageSize)) } } }, { headers });
+  return NextResponse.json({ item: { ...preparation, progress: payrollProgress(progressItems), items: registerItems, pagination: { page, pageSize, total: preparation._count.items, pages: Math.max(1, Math.ceil(preparation._count.items / pageSize)) } } }, { headers });
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -63,20 +63,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   const body = await request.json().catch(() => null);
   if (!body || typeof body.action !== "string") return NextResponse.json({ error: "Choose a payroll action." }, { status: 400, headers });
   try {
-    if (body.action === "statutory_review") {
-      if (typeof body.reason !== "string" || body.reason.trim().length < 20 || body.reason.trim().length > 2000) return NextResponse.json({ error: "Record at least 20 characters describing the statutory review and its resolution." }, { status: 400, headers });
-      const prep = await prisma.payrollPreparation.findUnique({ where: { id }, select: { status: true, calculationVersion: true } });
-      if (!prep) return NextResponse.json({ error: "Payroll preparation not found." }, { status: 404, headers });
-      if (prep.status !== PayrollPreparationStatus.APPROVED) return NextResponse.json({ error: "Statutory review can be recorded only for approved payroll." }, { status: 409, headers });
-      await prisma.$transaction(async (tx) => {
-        const updated = await tx.payrollPreparation.updateMany({ where: { id, status: PayrollPreparationStatus.APPROVED, calculationVersion: prep.calculationVersion }, data: { statutoryReviewReason: body.reason.trim(), statutoryReviewedAt: new Date(), statutoryReviewedById: auth.id } });
-        if (updated.count !== 1) throw new Error("PAYROLL_CONCURRENT");
-        await tx.payrollAudit.create({ data: { preparationId: id, actorId: auth.id, action: "STATUTORY_REVIEW_RECORDED", reason: body.reason.trim(), next: { reviewed: true } } });
-      }, { isolationLevel: "Serializable" });
-      return NextResponse.json({ ok: true }, { headers });
-    }
     if (body.action === "finalise") {
-      const item = await finalisePayroll(id, auth.id);
+      if (body.employeeId !== undefined && (typeof body.employeeId !== "string" || !body.employeeId)) return NextResponse.json({ error: "Choose a valid employee payroll item." }, { status: 400, headers });
+      const item = await finalisePayroll(id, auth.id, body.employeeId);
       return NextResponse.json({ item }, { headers });
     }
     if (body.action === "calculate") {
@@ -84,9 +73,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       const item = await calculatePayrollPreparation(id, auth.id, body.employeeId);
       return NextResponse.json({ item }, { headers });
     }
+    if (body.action === "review_preview" || body.action === "approve_preview") {
+      const preview = await previewPayrollAction(id, body.action === "review_preview" ? "review" : "approve");
+      return NextResponse.json({ preview }, { headers });
+    }
     if (body.action === "review" || body.action === "approve") {
-      const current = await prisma.payrollPreparation.findUnique({ where: { id }, select: { status: true } });
-      if (body.action === "approve" && current?.status !== PayrollPreparationStatus.REVIEWED) return NextResponse.json({ error: "Review this calculated payroll preparation before approving it." }, { status: 409, headers });
       const item = await reviewOrApprovePayroll(id, auth.id, body.action);
       return NextResponse.json({ item }, { headers });
     }
@@ -94,8 +85,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not update payroll preparation.";
     if (message.startsWith("PAYROLL_BLOCKED:") || message === "PAYROLL_CONFIG_CHANGED") await invalidateUnapprovedPayroll(id, auth.id, message.startsWith("PAYROLL_BLOCKED:") ? message.slice("PAYROLL_BLOCKED:".length) : "Server salary or attendance configuration changed; recalculate payroll.");
-    const status = message === "PAYROLL_NOT_FOUND" ? 404 : message.startsWith("PAYROLL_BLOCKED:") || message.includes("CHANGED") || message.includes("CONCURRENT") || message.includes("APPROVED") || message.includes("TRANSITION") || message === "STATUTORY_REVIEW_REQUIRED" ? 409 : message.includes("HRMS_") || message.toLowerCase().includes("configuration") ? 503 : 400;
-    const known: Record<string, string> = { STATUTORY_REVIEW_REQUIRED: "Record the required statutory review before finalisation.", NEGATIVE_OR_MISSING_PAYABLE: "A payroll item has a missing or negative payable amount; resolve it before finalisation.", PAYROLL_TOTAL_MISMATCH: "Payroll totals do not reconcile. Recalculate and review the payroll." };
+    const status = message === "PAYROLL_NOT_FOUND" ? 404 : message.startsWith("PAYROLL_BLOCKED:") || message.includes("CHANGED") || message.includes("CONCURRENT") || message.includes("APPROVED") || message.includes("TRANSITION") ? 409 : message.includes("HRMS_") || message.toLowerCase().includes("configuration") ? 503 : 400;
+    const known: Record<string, string> = { NEGATIVE_OR_MISSING_PAYABLE: "A payroll item has a missing or negative payable amount; resolve it before finalisation.", PAYROLL_TOTAL_MISMATCH: "Payroll totals do not reconcile. Recalculate and review the payroll." };
     const clean = message.startsWith("PAYROLL_BLOCKED:") ? message.slice("PAYROLL_BLOCKED:".length) : known[message] ?? (message.startsWith("PAYROLL_") ? message.replaceAll("_", " ").toLowerCase() : message);
     return NextResponse.json({ error: clean }, { status, headers });
   }

@@ -29,7 +29,7 @@ export function stablePayrollJson(value: unknown): string {
 
 export function calculatePayrollItem(input: { employee: Record<string, unknown>; summary: Record<string, unknown> | null; currentConfig: AttendanceCalculationConfig; pendingLeaveCount: number; pendingCorrectionCount: number; openExceptionCount: number; adjustments: Array<{ direction: string; amount: string }>; leaveApplications?: unknown[] }) {
   const blockingIssues: string[] = [];
-  const warnings: string[] = ["Statutory payroll applicability has not been configured; this preparation is not production statutory payroll."];
+  const warnings: string[] = [];
   const summary = input.summary;
   if (!summary) {
     blockingIssues.push("No attendance summary exists for this employee and payroll month.");

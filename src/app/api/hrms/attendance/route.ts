@@ -14,6 +14,14 @@ function parseDate(value: string | null) {
   const date = new Date(`${value}T00:00:00.000Z`);
   return date.toISOString().slice(0, 10) === value ? date : null;
 }
+function effectiveShiftForDate(employee: { shift: { id: string; name: string; code: string; startTime: string; endTime: string; gracePeriodMinutes: number } | null; history: { effectiveDate: Date; previousShift: string | null; previousShiftId: string | null; previousShiftStartTime: string | null; previousShiftEndTime: string | null; previousShiftGraceMinutes: number | null; newShift: string | null; newShiftId: string | null; newShiftStartTime: string | null; newShiftEndTime: string | null; newShiftGraceMinutes: number | null }[] }, dateKey: string) {
+  const events = employee.history.filter((item) => item.previousShiftStartTime || item.newShiftStartTime || item.previousShiftEndTime || item.newShiftEndTime);
+  const prior = events.filter((item) => item.effectiveDate.toISOString().slice(0, 10) <= dateKey).at(-1);
+  if (prior) return prior.newShiftStartTime && prior.newShiftEndTime && prior.newShiftGraceMinutes !== null ? { id: prior.newShiftId, name: prior.newShift, startTime: prior.newShiftStartTime, endTime: prior.newShiftEndTime, gracePeriodMinutes: prior.newShiftGraceMinutes } : null;
+  const future = events.find((item) => item.effectiveDate.toISOString().slice(0, 10) > dateKey);
+  if (future) return future.previousShiftStartTime && future.previousShiftEndTime && future.previousShiftGraceMinutes !== null ? { id: future.previousShiftId, name: future.previousShift, startTime: future.previousShiftStartTime, endTime: future.previousShiftEndTime, gracePeriodMinutes: future.previousShiftGraceMinutes } : null;
+  return events.length ? null : employee.shift;
+}
 
 export async function GET(request: NextRequest) {
   const auth = await requireHrmsAdmin(request);
@@ -39,7 +47,17 @@ export async function GET(request: NextRequest) {
   }
   const query = (request.nextUrl.searchParams.get("q") || "").trim();
   const [employees, records, events, exceptions, pendingCorrections] = await Promise.all([
-    prisma.employee.findMany({ where: { status: "ACTIVE", archivedAt: null, exit: null, ...(query ? { OR: [{ employeeCode: { contains: query, mode: "insensitive" as const } }, { firstName: { contains: query, mode: "insensitive" as const } }, { lastName: { contains: query, mode: "insensitive" as const } }] } : {}) }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }], select: { id: true, employeeCode: true, firstName: true, lastName: true, weeklyOffDay: true, history: { orderBy: [{ effectiveDate: "asc" }, { createdAt: "asc" }], select: { effectiveDate: true, createdAt: true, previousWeeklyOffDay: true, newWeeklyOffDay: true } }, attendance: { where: { attendanceDate: date }, select: { id: true, attendanceDate: true, checkInAt: true, checkOutAt: true, lateMinutes: true, status: true, policyVersion: true, checkoutSource: true, checkInVerificationStatus: true, checkOutVerificationStatus: true, weeklyOffSnapshot: true, attempts: { orderBy: { createdAt: "desc" }, take: 2, select: { status: true, score: true, threshold: true, reasonCode: true, createdAt: true } }, evidence: { select: { id: true, type: true, createdAt: true } }, events: { where: { eventType: "ATTENDANCE_EXCEPTION" }, orderBy: { createdAt: "desc" }, select: { details: true } } } } } }),
+    prisma.employee.findMany({
+      where: { status: "ACTIVE", archivedAt: null, exit: null, ...(query ? { OR: [{ employeeCode: { contains: query, mode: "insensitive" as const } }, { firstName: { contains: query, mode: "insensitive" as const } }, { lastName: { contains: query, mode: "insensitive" as const } }] } : {}) },
+      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+      select: {
+        id: true, employeeCode: true, firstName: true, lastName: true, joiningDate: true,
+        departmentId: true, designationId: true, shift: { select: { id: true, name: true, code: true, startTime: true, endTime: true, gracePeriodMinutes: true } },
+        department: { select: { name: true } }, designation: { select: { name: true } }, weeklyOffDay: true,
+        history: { orderBy: [{ effectiveDate: "asc" }, { createdAt: "asc" }], select: { effectiveDate: true, createdAt: true, previousShift: true, previousShiftId: true, previousShiftStartTime: true, previousShiftEndTime: true, previousShiftGraceMinutes: true, newShift: true, newShiftId: true, newShiftStartTime: true, newShiftEndTime: true, newShiftGraceMinutes: true, previousWeeklyOffDay: true, newWeeklyOffDay: true } },
+        attendance: { where: { attendanceDate: date }, select: { id: true, attendanceDate: true, checkInAt: true, checkOutAt: true, automaticCheckoutProcessedAt: true, lateMinutes: true, status: true, policyVersion: true, checkoutSource: true, checkInVerificationStatus: true, checkOutVerificationStatus: true, weeklyOffSnapshot: true, shiftId: true, shiftCodeSnapshot: true, shiftNameSnapshot: true, shiftStartTimeSnapshot: true, shiftEndTimeSnapshot: true, shiftGracePeriodMinutesSnapshot: true, attempts: { orderBy: { createdAt: "desc" }, take: 2, select: { status: true, score: true, threshold: true, reasonCode: true, createdAt: true } }, evidence: { select: { id: true, type: true, createdAt: true } }, events: { where: { eventType: "ATTENDANCE_EXCEPTION" }, orderBy: { createdAt: "desc" }, select: { details: true } } } },
+      },
+    }),
     prisma.dailyAttendance.findMany({ where: { attendanceDate: date }, select: { employeeId: true, checkInAt: true, checkOutAt: true, status: true, lateMinutes: true, policyVersion: true } }),
     prisma.attendanceEvent.findMany({ where: { occurredAt: { gte: localDayStart, lt: localDayEnd }, eventType: { in: ["FACE_VERIFICATION_FAILED", "CAMERA_CAPTURE_FAILED", "DUPLICATE_ATTEMPT", "ATTENDANCE_EXCEPTION", "SYSTEM_AUTO_CHECKOUT", "EVIDENCE_VIEWED", "ATTENDANCE_CORRECTION_REQUESTED", "ATTENDANCE_CORRECTION_APPROVED", "ATTENDANCE_CORRECTION_REJECTED"] } }, orderBy: { occurredAt: "desc" }, take: 300, select: { id: true, employeeId: true, eventType: true, occurredAt: true, details: true, attempt: { select: { status: true, score: true, threshold: true, reasonCode: true, durationMs: true } }, employee: { select: { employeeCode: true, firstName: true, lastName: true } } } }),
     prisma.attendanceException.findMany({
@@ -87,7 +105,8 @@ export async function GET(request: NextRequest) {
   const rows = employees.map(({ attendance, history, ...employee }) => {
     const record = attendance[0] || null;
     const weeklyOffDay = weeklyOffForDate(date.toISOString().slice(0, 10), history, record?.weeklyOffSnapshot);
-    return { ...employee, weeklyOffDay, attendance: record ? { ...record, weeklyOffOutcome: weeklyOffOutcomeFromEvents(record.events) } : null, isWeeklyOff: isWeeklyOffOn(date, weeklyOffDay) };
+    const effectiveSchedule = effectiveShiftForDate({ shift: employee.shift, history }, date.toISOString().slice(0, 10));
+    return { ...employee, joiningDate: employee.joiningDate.toISOString().slice(0, 10), schedule: effectiveSchedule, weeklyOffDay, attendance: record ? { ...record, weeklyOffOutcome: weeklyOffOutcomeFromEvents(record.events) } : null, isWeeklyOff: isWeeklyOffOn(date, weeklyOffDay) };
   });
   const visibleExceptions = exceptions.filter((exception) => {
     if (!exception.attendance) return true;

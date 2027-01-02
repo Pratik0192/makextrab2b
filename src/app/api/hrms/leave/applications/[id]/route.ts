@@ -2,8 +2,8 @@ import { LeaveApplicationStatus, LeaveLedgerDirection, LeaveLedgerType, Prisma }
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isHrmsAuthFailure, requireHrmsAdmin } from "@/lib/hrms/permissions";
-import { ACTIVE_LEAVE_STATUSES, allocationPeriodFor, asDate, buildEmployeeContributions, checkLockedPeriods, getLeaveBalanceHundredths, indiaToday, invalidateAttendanceSummaries, pendingReservedHundredths, recordLeaveLedger, validateProbationEligibility } from "@/lib/hrms/leave-service";
-import { canComplementHalfDayOverlap, leavePeriodStarts } from "@/lib/hrms/leave";
+import { ACTIVE_LEAVE_STATUSES, allocationPeriodFor, asDate, buildEmployeeContributions, checkLockedPeriods, getLeaveBalanceBuckets, getLeaveBalanceHundredths, indiaToday, invalidateAttendanceSummaries, pendingReservedHundredths, recordLeaveLedger, validateProbationEligibility } from "@/lib/hrms/leave-service";
+import { canComplementHalfDayOverlap, leavePeriodStarts, planLeaveConsumption, usesContinuousLeaveBalance } from "@/lib/hrms/leave";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache", Vary: "Cookie" };
@@ -12,7 +12,7 @@ const requiredReason = (value: unknown, label: string) => { const reason = typeo
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireHrmsAdmin(request); if (isHrmsAuthFailure(auth)) return auth;
   const { id } = await params;
-  const item = await prisma.leaveApplication.findUnique({ where: { id }, include: { employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, department: { select: { name: true } }, designation: { select: { name: true } } } }, leaveType: true, supportingDocument: { select: { id: true, fileName: true } }, histories: { orderBy: { createdAt: "asc" } }, ledgerEntries: { orderBy: { createdAt: "asc" } } } });
+  const item = await prisma.leaveApplication.findUnique({ where: { id }, include: { employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, department: { select: { name: true } }, designation: { select: { name: true } } } }, leaveType: true, supportingDocument: { select: { id: true, fileName: true } }, histories: { orderBy: { createdAt: "asc" }, include: { actor: { select: { firstName: true, lastName: true } } } }, ledgerEntries: { orderBy: { createdAt: "asc" } } } });
   if (!item) return NextResponse.json({ error: "Leave application not found." }, { status: 404, headers });
   const attendance = await prisma.dailyAttendance.findMany({ where: { employeeId: item.employeeId, attendanceDate: { gte: item.startDate, lte: item.endDate } }, orderBy: { attendanceDate: "asc" }, select: { attendanceDate: true, checkInAt: true, checkOutAt: true, status: true, checkInVerificationStatus: true, checkOutVerificationStatus: true } });
   const months = new Map<string, Date>();
@@ -59,14 +59,37 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         const approvedDays = contributions.reduce((sum, row) => sum + row.days, 0);
         if (application.leaveType.isPaid && application.leaveType.requiresBalance) {
           if (!policy?.allocationPeriod) throw new Error("Configure the leave allocation period before approving balance-based paid leave.");
-          for (const [period, amount] of leavePeriodStarts(contributions, policy.allocationPeriod)) {
-            const balance = await getLeaveBalanceHundredths(tx, application.employeeId, application.leaveTypeId, period);
-            const reserved = policy.pendingReservesBalance ? await pendingReservedHundredths(tx, application.employeeId, application.leaveTypeId, period, policy.allocationPeriod, id) : 0;
-            if (policy.allowNegativeBalance !== true && balance - reserved < Math.round(amount * 100)) throw new Error(`Insufficient ${application.leaveType.name} balance for allocation period ${period}.`);
-          }
-          for (const contribution of contributions) {
-            const period = allocationPeriodFor(contribution.date, policy.allocationPeriod);
-            await recordLeaveLedger(tx, { employeeId: application.employeeId, leaveTypeId: application.leaveTypeId, allocationPeriod: period, type: LeaveLedgerType.LEAVE_CONSUMED, direction: LeaveLedgerDirection.DEBIT, amountHundredths: Math.round(contribution.days * 100), applicationId: id, effectiveDate: contribution.date, reason: `Approved leave application ${id}`, idempotencyKey: `leave:${id}:consume:${contribution.date}`, actorId: auth.id });
+          const continuous = usesContinuousLeaveBalance(policy.balanceBehavior, application.leaveType.expiryMonths);
+          if (continuous) {
+            const balance = await getLeaveBalanceHundredths(tx, application.employeeId, application.leaveTypeId);
+            const reserved = policy.pendingReservesBalance ? await pendingReservedHundredths(tx, application.employeeId, application.leaveTypeId, null, null, id) : 0;
+            const requested = Math.round(contributions.reduce((sum, row) => sum + row.days, 0) * 100);
+            if (policy.allowNegativeBalance !== true && balance - reserved < requested) throw new Error(`Insufficient ${application.leaveType.name} balance. Available balance includes all eligible allocation periods.`);
+            const buckets = await getLeaveBalanceBuckets(tx, application.employeeId, application.leaveTypeId);
+            for (const contribution of contributions) {
+              const amount = Math.round(contribution.days * 100);
+              const total = buckets.reduce((sum, bucket) => sum + bucket.availableHundredths, 0);
+              const allocatable = Math.min(amount, total);
+              const plan = allocatable ? planLeaveConsumption(buckets, allocatable) : [];
+              let left = amount - allocatable;
+              const sources = [...plan];
+              if (left > 0 && policy.allowNegativeBalance === true) { const period = allocationPeriodFor(contribution.date, policy.allocationPeriod); sources.push({ allocationPeriod: period, amountHundredths: left }); left = 0; }
+              for (const [index, source] of sources.entries()) {
+                await recordLeaveLedger(tx, { employeeId: application.employeeId, leaveTypeId: application.leaveTypeId, allocationPeriod: source.allocationPeriod, type: LeaveLedgerType.LEAVE_CONSUMED, direction: LeaveLedgerDirection.DEBIT, amountHundredths: source.amountHundredths, applicationId: id, effectiveDate: contribution.date, reason: `Approved leave application ${id}; consumed from allocation period ${source.allocationPeriod}`, idempotencyKey: `leave:${id}:consume:${contribution.date}:${source.allocationPeriod}:${index}`, actorId: auth.id });
+                const bucket = buckets.find((item) => item.allocationPeriod === source.allocationPeriod);
+                if (bucket) bucket.availableHundredths = Math.max(0, bucket.availableHundredths - source.amountHundredths);
+              }
+            }
+          } else {
+            for (const [period, amount] of leavePeriodStarts(contributions, policy.allocationPeriod)) {
+              const balance = await getLeaveBalanceHundredths(tx, application.employeeId, application.leaveTypeId, period);
+              const reserved = policy.pendingReservesBalance ? await pendingReservedHundredths(tx, application.employeeId, application.leaveTypeId, period, policy.allocationPeriod, id) : 0;
+              if (policy.allowNegativeBalance !== true && balance - reserved < Math.round(amount * 100)) throw new Error(`Insufficient ${application.leaveType.name} balance for allocation period ${period}.`);
+            }
+            for (const contribution of contributions) {
+              const period = allocationPeriodFor(contribution.date, policy.allocationPeriod);
+              await recordLeaveLedger(tx, { employeeId: application.employeeId, leaveTypeId: application.leaveTypeId, allocationPeriod: period, type: LeaveLedgerType.LEAVE_CONSUMED, direction: LeaveLedgerDirection.DEBIT, amountHundredths: Math.round(contribution.days * 100), applicationId: id, effectiveDate: contribution.date, reason: `Approved leave application ${id}`, idempotencyKey: `leave:${id}:consume:${contribution.date}`, actorId: auth.id });
+            }
           }
         }
         const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 1000) || null : null;

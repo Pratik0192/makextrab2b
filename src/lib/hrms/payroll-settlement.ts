@@ -2,6 +2,7 @@ import { PayrollItemPaymentStatus, PayrollPreparationStatus, Prisma } from "@/ge
 import { prisma } from "@/lib/prisma";
 import { validatePayrollSources } from "@/lib/hrms/payroll-service";
 import { payrollJsonObject } from "@/lib/hrms/payroll";
+import { isPayrollItemFinalisable } from "@/lib/hrms/payroll-workflow";
 
 const D = Prisma.Decimal;
 const money = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
@@ -9,33 +10,54 @@ const json = (value: unknown) => value as Prisma.InputJsonValue;
 const partialsAllowed = () => process.env.HRMS_ALLOW_PARTIAL_PAYROLL_PAYMENTS === "true";
 const payrollDateKey = (value: Date) => value.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-export async function finalisePayroll(preparationId: string, actorId: string) {
+export async function finalisePayroll(preparationId: string, actorId: string, employeeId?: string) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.payrollPreparation.findUnique({ where: { id: preparationId }, include: { items: true } });
     if (!current) throw new Error("PAYROLL_NOT_FOUND");
-    if (current.status !== PayrollPreparationStatus.APPROVED) throw new Error("PAYROLL_INVALID_TRANSITION");
-    if (!current.statutoryReviewedAt || !current.statutoryReviewReason?.trim()) throw new Error("STATUTORY_REVIEW_REQUIRED");
-    const validated = await validatePayrollSources(tx, preparationId);
-    if (validated.calculationVersion !== current.calculationVersion) throw new Error("PAYROLL_CONCURRENT");
-    const totals = validated.items.reduce((sum, item) => sum.plus(item.calculatedNetSalary ?? 0), new D(0));
-    if (money(totals).toFixed(2) !== money(current.totalCalculatedNetSalary).toFixed(2)) throw new Error("PAYROLL_TOTAL_MISMATCH");
-    const negative = validated.items.find((item) => !item.calculatedNetSalary || item.calculatedNetSalary.isNegative());
-    if (negative) throw new Error("NEGATIVE_OR_MISSING_PAYABLE");
+    if (!new Set<PayrollPreparationStatus>([PayrollPreparationStatus.CALCULATED, PayrollPreparationStatus.REVIEWED, PayrollPreparationStatus.APPROVED, PayrollPreparationStatus.FINALISED]).has(current.status)) throw new Error("PAYROLL_INVALID_TRANSITION");
+    const candidates = current.items.filter((item) => isPayrollItemFinalisable(item) && (!employeeId || item.employeeId === employeeId));
+    if (employeeId && !current.items.some((item) => item.employeeId === employeeId)) throw new Error("PAYROLL_ITEM_NOT_FOUND");
+    if (employeeId && current.items.some((item) => item.employeeId === employeeId && item.finalisedAt)) return { successful: [], skipped: [{ employeeId, reasons: ["This employee's finalised payroll is immutable."] }], failed: [] };
+    const successful: Array<{ employeeId: string; employeeCode: string; name: string }> = [];
+    const skipped: Array<{ employeeId: string; employeeCode: string; name: string; reasons: string[] }> = [];
     const finalisedAt = new Date();
-    for (const item of validated.items) {
+    for (const item of current.items) {
       const employee = payrollJsonObject(item.employeeSnapshot);
-      const snapshot = { month: current.month.toISOString().slice(0, 10), employee, attendance: item.attendanceSnapshot, calculation: item.calculationSnapshot, sourceAttendanceSummaryId: item.sourceAttendanceSummaryId, sourceAttendanceVersion: item.sourceAttendanceVersion, monthlyFixedSalary: item.monthlyFixedSalary?.toFixed(2), salaryDivisor: item.salaryDivisor, paidDays: item.paidDays?.toFixed(4), earnedFixedSalary: item.earnedFixedSalary?.toFixed(8), approvedIncentiveAmount: item.approvedIncentiveAmount.toFixed(2), approvedOvertimeAmount: item.approvedOvertimeAmount.toFixed(2), totalAdditionalEarnings: item.totalAdditionalEarnings.toFixed(2), totalAdditionalDeductions: item.totalAdditionalDeductions.toFixed(8), calculatedNetSalary: item.calculatedNetSalary?.toFixed(2), finalisedPayableSalary: item.calculatedNetSalary?.toFixed(2), currency: "INR", rounding: "Net salary rounded to paise by Chapter 9 calculation engine", calculationVersion: item.calculationVersion, payrollCalculationVersion: current.calculationVersion, statutoryReview: { reason: current.statutoryReviewReason, reviewedAt: current.statutoryReviewedAt?.toISOString(), reviewedById: current.statutoryReviewedById } };
-      const updated = await tx.payrollItem.updateMany({ where: { id: item.id, preparationId, finalisedAt: null, calculationVersion: item.calculationVersion }, data: { finalisedPayableSalary: item.calculatedNetSalary, finalisedSnapshot: json(snapshot), finalisedAt, finalisedCalculationVersion: item.calculationVersion, paymentStatus: item.calculatedNetSalary?.isZero() ? PayrollItemPaymentStatus.NOT_PAYABLE : PayrollItemPaymentStatus.UNPAID } });
+      const label = { employeeId: item.employeeId, employeeCode: String(employee.employeeCode ?? ""), name: `${String(employee.firstName ?? "")} ${String(employee.lastName ?? "")}`.trim() };
+      if (!candidates.includes(item)) {
+        if (employeeId && item.employeeId === employeeId) skipped.push({ ...label, reasons: [`Employee payroll is ${item.finalisedAt ? "already finalised" : item.status.toLowerCase()} and cannot be finalised at this stage.`] });
+        continue;
+      }
+      let validationError: unknown = null;
+      try { await validatePayrollSources(tx, preparationId, item.employeeId); } catch (error) { validationError = error; }
+      let skipReason: string[] | null = null;
+      if (validationError instanceof Error && validationError.message.startsWith("PAYROLL_BLOCKED:")) skipReason = validationError.message.slice("PAYROLL_BLOCKED:".length).split(" | ").filter(Boolean);
+      else if (validationError instanceof Error && validationError.message === "PAYROLL_CONFIG_CHANGED") skipReason = ["Payroll configuration changed; recalculate first."];
+      else if (validationError) throw validationError;
+      if (!skipReason && (!item.calculatedNetSalary || item.calculatedNetSalary.isNegative())) skipReason = ["Payable salary is missing or negative."];
+      if (skipReason) { skipped.push({ ...label, reasons: skipReason }); continue; }
+      const snapshot = { month: current.month.toISOString().slice(0, 10), employee, attendance: item.attendanceSnapshot, calculation: item.calculationSnapshot, sourceAttendanceSummaryId: item.sourceAttendanceSummaryId, sourceAttendanceVersion: item.sourceAttendanceVersion, monthlyFixedSalary: item.monthlyFixedSalary?.toFixed(2), salaryDivisor: item.salaryDivisor, paidDays: item.paidDays?.toFixed(4), earnedFixedSalary: item.earnedFixedSalary?.toFixed(8), approvedIncentiveAmount: item.approvedIncentiveAmount.toFixed(2), approvedOvertimeAmount: item.approvedOvertimeAmount.toFixed(2), totalAdditionalEarnings: item.totalAdditionalEarnings.toFixed(2), totalAdditionalDeductions: item.totalAdditionalDeductions.toFixed(8), calculatedNetSalary: item.calculatedNetSalary!.toFixed(2), finalisedPayableSalary: item.calculatedNetSalary!.toFixed(2), currency: "INR", rounding: "Net salary rounded half-up to paise by the attendance-based payroll calculation engine", calculationVersion: item.calculationVersion, payrollCalculationVersion: current.calculationVersion, scope: "Attendance-based salary calculation. Statutory deductions and compliance are managed outside this module." };
+      const updated = await tx.payrollItem.updateMany({ where: { id: item.id, preparationId, status: "APPROVED", finalisedAt: null, calculationVersion: item.calculationVersion }, data: { finalisedPayableSalary: item.calculatedNetSalary, finalisedSnapshot: json(snapshot), finalisedAt, finalisedCalculationVersion: item.calculationVersion, paymentStatus: item.calculatedNetSalary!.isZero() ? PayrollItemPaymentStatus.NOT_PAYABLE : PayrollItemPaymentStatus.UNPAID } });
       if (updated.count !== 1) throw new Error("PAYROLL_CONCURRENT");
+      successful.push(label);
+      await tx.payrollAudit.create({ data: { preparationId, itemId: item.id, actorId, action: "EMPLOYEE_PAYROLL_FINALISED", next: { employeeId: item.employeeId, employeeCode: label.employeeCode, finalisedPayableSalary: item.calculatedNetSalary!.toFixed(2) } as Prisma.InputJsonValue } });
     }
-    const updated = await tx.payrollPreparation.updateMany({ where: { id: preparationId, status: PayrollPreparationStatus.APPROVED, calculationVersion: current.calculationVersion, finalisedAt: null }, data: { status: PayrollPreparationStatus.FINALISED, finalisedById: actorId, finalisedAt, finalisedCalculationVersion: current.calculationVersion, totalFinalisedPayable: money(totals), totalEffectivePaid: new D(0), totalOutstanding: money(totals), totalReversed: new D(0) } });
+    if (!successful.length) return { successful, skipped, failed: [] };
+    const allItems = await tx.payrollItem.findMany({ where: { preparationId }, include: { payments: { include: { reversal: true } } } });
+    const finalisedItems = allItems.filter((item) => item.finalisedAt && item.finalisedPayableSalary !== null);
+    const payableTotal = money(finalisedItems.reduce((sum, item) => sum.plus(item.finalisedPayableSalary ?? 0), new D(0)));
+    const paidTotal = money(finalisedItems.reduce((sum, item) => sum.plus(item.payments.reduce((paid, payment) => paid.plus(payment.amount.minus(payment.reversal?.amount ?? 0)), new D(0))), new D(0)));
+    const allSettled = finalisedItems.length === allItems.length && finalisedItems.every((item) => item.finalisedPayableSalary?.isZero() || item.paymentStatus === PayrollItemPaymentStatus.PAID);
+    const fullyFinalised = finalisedItems.length === allItems.length;
+    const nextStatus = fullyFinalised ? allSettled ? PayrollPreparationStatus.PAID : PayrollPreparationStatus.FINALISED : current.status;
+    const outstanding = allSettled ? new D(0) : money(finalisedItems.reduce<Prisma.Decimal>((sum, item) => {
+      const employeePaid = item.payments.reduce<Prisma.Decimal>((paid, payment) => paid.plus(payment.amount.minus(payment.reversal?.amount ?? 0)), new D(0));
+      return sum.plus((item.finalisedPayableSalary ?? new D(0)).minus(employeePaid));
+    }, new D(0)));
+    const updated = await tx.payrollPreparation.updateMany({ where: { id: preparationId, calculationVersion: current.calculationVersion, status: current.status }, data: { status: nextStatus, ...(fullyFinalised ? { finalisedById: current.finalisedById ?? actorId, finalisedAt: current.finalisedAt ?? finalisedAt, finalisedCalculationVersion: current.finalisedCalculationVersion ?? current.calculationVersion } : {}), totalFinalisedPayable: payableTotal, totalEffectivePaid: paidTotal, totalOutstanding: outstanding } });
     if (updated.count !== 1) throw new Error("PAYROLL_CONCURRENT");
-    await tx.payrollAudit.create({ data: { preparationId, actorId, action: "PAYROLL_FINALISED", next: { status: PayrollPreparationStatus.FINALISED, version: current.calculationVersion, employeeCount: validated.items.length, totalFinalisedPayable: money(totals).toFixed(2), statutoryReviewRecorded: true } } });
-    if (totals.isZero()) {
-      await tx.payrollPreparation.update({ where: { id: preparationId }, data: { status: PayrollPreparationStatus.PAID, totalOutstanding: new D(0) } });
-      await tx.payrollAudit.create({ data: { preparationId, actorId, action: "PAYROLL_CLOSED_NO_PAYMENT_REQUIRED", previous: { status: PayrollPreparationStatus.FINALISED }, next: { status: PayrollPreparationStatus.PAID, payableAmount: "0.00" } } });
-    }
-    return tx.payrollPreparation.findUniqueOrThrow({ where: { id: preparationId }, include: { items: true } });
+    await tx.payrollAudit.create({ data: { preparationId, actorId, action: "PAYROLL_FINALISATION_BATCH", next: { successful: successful.length, skipped: skipped.length, totalFinalisedPayable: payableTotal.toFixed(2), status: nextStatus } as Prisma.InputJsonValue } });
+    return { successful, skipped, failed: [], item: await tx.payrollPreparation.findUniqueOrThrow({ where: { id: preparationId }, include: { items: true } }) };
   }, { isolationLevel: "Serializable", timeout: 30000 });
 }
 
@@ -48,7 +70,7 @@ export async function recordPayrollPayment(input: { preparationId: string; itemI
     }
     const prep = await tx.payrollPreparation.findUnique({ where: { id: input.preparationId }, select: { id: true, month: true, status: true, finalisedAt: true } });
     if (!prep) throw new Error("PAYROLL_NOT_FOUND");
-    if (!new Set<PayrollPreparationStatus>([PayrollPreparationStatus.FINALISED, PayrollPreparationStatus.PAID]).has(prep.status)) throw new Error("PAYROLL_NOT_FINALISED");
+    if (!new Set<PayrollPreparationStatus>([PayrollPreparationStatus.CALCULATED, PayrollPreparationStatus.REVIEWED, PayrollPreparationStatus.APPROVED, PayrollPreparationStatus.FINALISED, PayrollPreparationStatus.PAID]).has(prep.status)) throw new Error("PAYROLL_NOT_FINALISED");
     const item = await tx.payrollItem.findFirst({ where: { id: input.itemId, preparationId: input.preparationId }, include: { payments: { include: { reversal: true } } } });
     if (!item || !item.finalisedPayableSalary || !item.finalisedAt) throw new Error("PAYROLL_ITEM_NOT_FINALISED");
     const reversed = item.payments.reduce((s, p) => s.plus(p.reversal?.amount ?? 0), new D(0));
@@ -64,7 +86,8 @@ export async function recordPayrollPayment(input: { preparationId: string; itemI
     const allItems = await tx.payrollItem.findMany({ where: { preparationId: input.preparationId }, include: { payments: { include: { reversal: true } } } });
     let effectivePaid = new D(0); let totalReversed = new D(0); let totalOutstanding = new D(0); let allSettled = true;
     for (const row of allItems) {
-      if (!row.finalisedPayableSalary || row.finalisedPayableSalary.isZero()) { await tx.payrollItem.update({ where: { id: row.id }, data: { paymentStatus: PayrollItemPaymentStatus.NOT_PAYABLE } }); continue; }
+      if (!row.finalisedAt || !row.finalisedPayableSalary) { allSettled = false; continue; }
+      if (row.finalisedPayableSalary.isZero()) { await tx.payrollItem.update({ where: { id: row.id }, data: { paymentStatus: PayrollItemPaymentStatus.NOT_PAYABLE } }); continue; }
       const gross = row.payments.reduce((s, p) => s.plus(p.amount), new D(0));
       const reversals = row.payments.reduce((s, p) => s.plus(p.reversal?.amount ?? 0), new D(0));
       const net = money(gross.minus(reversals)); const due = money(row.finalisedPayableSalary.minus(net));
@@ -73,8 +96,10 @@ export async function recordPayrollPayment(input: { preparationId: string; itemI
       if (!due.isZero()) allSettled = false;
       await tx.payrollItem.update({ where: { id: row.id }, data: { paymentStatus: status } });
     }
-    await tx.payrollPreparation.update({ where: { id: input.preparationId }, data: { totalEffectivePaid: money(effectivePaid), totalOutstanding: money(totalOutstanding), totalReversed: money(totalReversed), status: allSettled ? PayrollPreparationStatus.PAID : PayrollPreparationStatus.FINALISED } });
-    await tx.payrollAudit.create({ data: { preparationId: input.preparationId, itemId: item.id, actorId: input.actorId, action: "SALARY_PAYMENT_RECORDED", next: { paymentId: payment.id, employeeId: item.employeeId, amount: amount.toFixed(2), paymentDate: input.paymentDate.toISOString().slice(0, 10), method: input.method, paymentReference: input.paymentReference, status: allSettled ? "PAID" : "FINALISED" } } });
+    const allFinalised = allItems.every((row) => Boolean(row.finalisedAt));
+    const nextStatus = allFinalised ? allSettled ? PayrollPreparationStatus.PAID : PayrollPreparationStatus.FINALISED : prep.status;
+    await tx.payrollPreparation.update({ where: { id: input.preparationId }, data: { totalEffectivePaid: money(effectivePaid), totalOutstanding: money(totalOutstanding), totalReversed: money(totalReversed), status: nextStatus } });
+    await tx.payrollAudit.create({ data: { preparationId: input.preparationId, itemId: item.id, actorId: input.actorId, action: "SALARY_PAYMENT_RECORDED", next: { paymentId: payment.id, employeeId: item.employeeId, amount: amount.toFixed(2), paymentDate: input.paymentDate.toISOString().slice(0, 10), method: input.method, paymentReference: input.paymentReference, status: nextStatus } } });
     return { payment, replay: false };
   }, { isolationLevel: "Serializable", timeout: 30000 });
 }
@@ -86,7 +111,7 @@ export async function reversePayrollPayment(input: { paymentId: string; category
     const payment = await tx.payrollPayment.findUnique({ where: { id: input.paymentId }, include: { reversal: true, preparation: true, item: true } });
     if (!payment) throw new Error("PAYMENT_NOT_FOUND");
     if (payment.reversal) throw new Error("PAYMENT_ALREADY_REVERSED");
-    if (!new Set<PayrollPreparationStatus>([PayrollPreparationStatus.FINALISED, PayrollPreparationStatus.PAID]).has(payment.preparation.status)) throw new Error("PAYROLL_NOT_FINALISED");
+    if (!new Set<PayrollPreparationStatus>([PayrollPreparationStatus.CALCULATED, PayrollPreparationStatus.REVIEWED, PayrollPreparationStatus.APPROVED, PayrollPreparationStatus.FINALISED, PayrollPreparationStatus.PAID]).has(payment.preparation.status) || !payment.item.finalisedAt) throw new Error("PAYROLL_NOT_FINALISED");
     const effectiveDateKey = input.effectiveDate.toISOString().slice(0, 10);
     if (effectiveDateKey > payrollDateKey(new Date()) || effectiveDateKey < payment.paymentDate.toISOString().slice(0, 10)) throw new Error("INVALID_REVERSAL_DATE");
     if (input.category === "EXTERNAL_REVERSAL" && !input.externalReference?.trim()) throw new Error("REVERSAL_REFERENCE_REQUIRED");
@@ -94,6 +119,7 @@ export async function reversePayrollPayment(input: { paymentId: string; category
     const rows = await tx.payrollItem.findMany({ where: { preparationId: payment.preparationId }, include: { payments: { include: { reversal: true } } } });
     let totalPaid = new D(0); let totalReversed = new D(0); let totalDue = new D(0);
     for (const row of rows) {
+      if (!row.finalisedAt || !row.finalisedPayableSalary) continue;
       const gross = row.payments.reduce((s, p) => s.plus(p.amount), new D(0));
       const reversed = row.payments.reduce((s, p) => s.plus(p.reversal?.amount ?? 0), new D(0));
       const net = money(gross.minus(reversed)); const due = money((row.finalisedPayableSalary ?? new D(0)).minus(net));
@@ -101,7 +127,8 @@ export async function reversePayrollPayment(input: { paymentId: string; category
       totalPaid = totalPaid.plus(net); totalReversed = totalReversed.plus(reversed); totalDue = totalDue.plus(due);
       await tx.payrollItem.update({ where: { id: row.id }, data: { paymentStatus: due.isZero() ? PayrollItemPaymentStatus.PAID : net.isZero() ? PayrollItemPaymentStatus.UNPAID : PayrollItemPaymentStatus.PARTIALLY_PAID } });
     }
-    await tx.payrollPreparation.update({ where: { id: payment.preparationId }, data: { status: PayrollPreparationStatus.FINALISED, totalEffectivePaid: money(totalPaid), totalOutstanding: money(totalDue), totalReversed: money(totalReversed) } });
+    const allFinalised = rows.every((row) => Boolean(row.finalisedAt));
+    await tx.payrollPreparation.update({ where: { id: payment.preparationId }, data: { status: allFinalised ? PayrollPreparationStatus.FINALISED : payment.preparation.status, totalEffectivePaid: money(totalPaid), totalOutstanding: money(totalDue), totalReversed: money(totalReversed) } });
     await tx.payrollAudit.create({ data: { preparationId: payment.preparationId, itemId: payment.itemId, actorId: input.actorId, action: "SALARY_PAYMENT_REVERSED", reason: input.reason, previous: { paymentId: payment.id, amount: payment.amount.toFixed(2) }, next: { reversalId: reversal.id, amount: reversal.amount.toFixed(2), category: input.category, effectiveDate: input.effectiveDate.toISOString().slice(0, 10) } } });
     return { reversal, replay: false };
   }, { isolationLevel: "Serializable", timeout: 30000 });

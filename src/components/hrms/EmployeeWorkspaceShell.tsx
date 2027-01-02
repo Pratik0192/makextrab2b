@@ -72,7 +72,7 @@ export default function EmployeeWorkspaceShell({
         <div className="border-b px-6 py-5">
           <Link
             href="/employee/dashboard"
-            className="text-[13px] font-bold tracking-[.15em] text-[#572b30]"
+            className="text-[13px] font-bold tracking-[.15em] text-[#9D174D]"
           >
             MAKEXTRA WHOLESALE
           </Link>

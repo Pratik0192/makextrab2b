@@ -64,8 +64,46 @@ export function leaveQuantityHundredths(value: string | number): number {
   return amount;
 }
 
+/** Parses non-negative balance totals, where an empty aggregate is a valid zero. */
+export function leaveAggregateHundredths(value: string | number): number {
+  const text = String(value);
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) throw new Error("Leave balance totals must be non-negative values with at most two decimal places.");
+  const [whole, fraction = ""] = text.split(".");
+  const amount = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  if (!Number.isSafeInteger(amount)) throw new Error("Leave balance total exceeds the supported range.");
+  return amount;
+}
+
 export function leaveBalanceHundredths(entries: Array<{ amount: string | number; direction: "CREDIT" | "DEBIT" }>): number {
   return entries.reduce((sum, entry) => sum + (entry.direction === "CREDIT" ? 1 : -1) * leaveQuantityHundredths(String(entry.amount)), 0);
+}
+
+/** Subtracts already-aggregated ledger totals. These are balance values, so zero is valid. */
+export function leaveAvailableBalanceHundredths(credits: number, debits: number, pending = 0, reservePending = false): number {
+  for (const amount of [credits, debits, pending]) {
+    if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("Aggregated leave balance values must be non-negative hundredths.");
+  }
+  return credits - debits - (reservePending ? pending : 0);
+}
+
+/** Expiring leave stays period-scoped; only non-expiring balances may roll continuously. */
+export function usesContinuousLeaveBalance(balanceBehavior: string | null | undefined, expiryMonths: number | null): boolean {
+  return balanceBehavior === "CONTINUOUS" && expiryMonths === null;
+}
+
+export function planLeaveConsumption(buckets: Array<{ allocationPeriod: string; availableHundredths: number }>, requestedHundredths: number): Array<{ allocationPeriod: string; amountHundredths: number }> {
+  if (!Number.isSafeInteger(requestedHundredths) || requestedHundredths <= 0) throw new Error("Leave consumption must be a positive number of hundredths.");
+  let remaining = requestedHundredths;
+  const plan: Array<{ allocationPeriod: string; amountHundredths: number }> = [];
+  for (const bucket of [...buckets].sort((a, b) => a.allocationPeriod.localeCompare(b.allocationPeriod))) {
+    if (!Number.isSafeInteger(bucket.availableHundredths) || bucket.availableHundredths < 0) throw new Error("Leave balance buckets must be non-negative hundredths.");
+    const amountHundredths = Math.min(remaining, bucket.availableHundredths);
+    if (amountHundredths > 0) plan.push({ allocationPeriod: bucket.allocationPeriod, amountHundredths });
+    remaining -= amountHundredths;
+    if (remaining === 0) break;
+  }
+  if (remaining > 0) throw new Error("Insufficient eligible leave balance.");
+  return plan;
 }
 
 export function leaveQuantityFromHundredths(value: number): string {

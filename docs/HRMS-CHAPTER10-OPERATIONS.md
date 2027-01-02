@@ -12,9 +12,9 @@ The new additive migration is `prisma/migrations/20261224120000_hrms_payroll_fin
 
 The payment form records completed payments; it does not send funds. Cheques must be recorded only after settlement is confirmed. A reversal is an audited full reversal record and does not itself retrieve or move money.
 
-## Statutory review gate
+## Payroll scope
 
-Finalisation requires an explicit Super Admin review reason. The Chapter 9 calculator does not implement statutory payroll calculations. This gate records the administrator's review; it is not legal advice, a statutory calculation, or evidence that an external obligation has been paid. Confirm applicable obligations before using finalisation for real payroll.
+Attendance-based salary calculation. Statutory deductions and compliance are managed outside this module. Finalisation requires approved employee payroll records and current, valid attendance-based calculations; it does not represent statutory calculation or compliance confirmation.
 
 ## Post-finalisation adjustments
 

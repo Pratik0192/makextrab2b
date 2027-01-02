@@ -9,7 +9,7 @@ Chapter 9 adds monthly payroll preparation and preliminary Super Admin review. I
 - Payroll preview records employee and attendance snapshots. Calculation/recalculation updates the same employee record and appends history. Approval requires each employee to have a current, ready, approved and locked attendance summary, no pending attendance/leave issue, consistent configuration and no blocking calculation exception.
 - Current month can be prepared and previewed but cannot be reviewed/approved as complete. Future months cannot be prepared.
 - Authorized reasoned earning/deduction adjustments can be added to unapproved draft payroll. They are append-only, idempotent, duplicate-checked and require recalculation. Approved payroll cannot be edited through Chapter 9.
-- Overtime compensation and incentives remain zero without an approved source. Statutory applicability is flagged as unresolved; Chapter 9 approval is not production payment clearance.
+- Overtime compensation and incentives remain zero without an approved source. Attendance-based salary calculation. Statutory deductions and compliance are managed outside this module.
 
 ## Migration
 
@@ -36,7 +36,7 @@ All routes require the existing Super Admin HRMS authorization. No employee-faci
 
 - The employee lifecycle model stores joining and exit effective dates and onboarding completion events, but does not retain effective dates for every ACTIVE/INACTIVE status change. Payroll blocks currently inactive employees and flags missing onboarding timestamps; historical employment periods without records need HR review.
 - The Chapter 7 effective-dated monthly working-day divisor remains the source of truth. A missing or ambiguous schedule blocks calculation; this module does not choose a weekly-off schedule or overtime pay rule.
-- No statutory deduction rates or applicability are assumed. No automated accrual, incentive, commission, overtime compensation, loan recovery, payment, finalization or payslip behavior is introduced.
+- This module does not calculate statutory deductions or compliance. No automated accrual, incentive, commission, overtime compensation, loan recovery, payment, finalization or payslip behavior is introduced.
 - Source attendance version/configuration checks surface stale payroll on read and invalidate unapproved payroll when review/approval detects a stale source. Approved snapshots remain unchanged if source data later changes.
 
 ## Deferred consolidated testing
